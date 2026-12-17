@@ -5,11 +5,13 @@ import { useSearchParams } from "next/navigation";
 import {
   Search, Clock, LayoutGrid, List, Trash2,
   RotateCcw, AlertTriangle, Phone, MoreVertical,
-  X, Download, FileText, MessageCircle, Wrench,
-  Edit, Copy, GitBranch, PenLine
+  X, Download, FileText, MessageCircle,
+  Edit, Copy, GitBranch, PenLine, BellRing
 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { formatUSD, formatFecha } from "@/lib/utils";
+import { isDemoMode, DEMO_COTIZACIONES } from "@/lib/demoData";
+import { telefonoParaWhatsApp } from "@/lib/formatters";
 
 type CotizacionDB = any;
 
@@ -47,17 +49,26 @@ export default function CRMManager() {
 
   const [updatingId, setUpdatingId]       = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [onlySeguimiento, setOnlySeguimiento] = useState(false);
+  const [draggedId, setDraggedId]         = useState<string | null>(null);
+  const [dragOverCol, setDragOverCol]     = useState<string | null>(null);
 
   // ── Drawer detalle ──
   const [selected, setSelected]             = useState<CotizacionDB | null>(null);
   const [detalles, setDetalles]             = useState<any[]>([]);
   const [loadingDetalles, setLoadingDetalles] = useState(false);
   const [regenerando, setRegenerando]       = useState(false);
-  const [reliquidando, setReliquidando]     = useState(false);
   const [tasaBcvHoy, setTasaBcvHoy]         = useState<number>(0);
 
   const cargarDatos = async () => {
     setLoading(true);
+
+    if (isDemoMode()) {
+      setCotizaciones(DEMO_COTIZACIONES.map((c) => ({ ...c, total: c.total_usd, subtotal: c.subtotal_usd })) as any);
+      setPapelera([]);
+      setLoading(false);
+      return;
+    }
 
     const [{ data }, { data: trash }] = await Promise.all([
       supabase
@@ -95,8 +106,17 @@ export default function CRMManager() {
   // ── Acciones ──────────────────────────────────────────────
   const handleUpdateEstado = async (id: string, nuevoEstado: string) => {
     setUpdatingId(id);
+    if (isDemoMode()) {
+      setCotizaciones(prev => prev.map(c => c.id === id ? { ...c, estado: nuevoEstado } : c));
+      if (selected?.id === id) setSelected((prev: any) => prev ? { ...prev, estado: nuevoEstado } : prev);
+      setUpdatingId(null);
+      return;
+    }
     const { error } = await supabase.from("cotizaciones").update({ estado: nuevoEstado }).eq("id", id);
-    if (!error) setCotizaciones(prev => prev.map(c => c.id === id ? { ...c, estado: nuevoEstado } : c));
+    if (!error) {
+      setCotizaciones(prev => prev.map(c => c.id === id ? { ...c, estado: nuevoEstado } : c));
+      if (selected?.id === id) setSelected((prev: any) => prev ? { ...prev, estado: nuevoEstado } : prev);
+    }
     setUpdatingId(null);
   };
 
@@ -196,49 +216,22 @@ export default function CRMManager() {
     setRegenerando(false);
   };
 
-  const handleReliquidarCot = async (cot: CotizacionDB) => {
-    if (!tasaBcvHoy || tasaBcvHoy <= 0) {
-      alert("No se pudo obtener la tasa oficial del BCV del día para reliquidar.");
-      return;
-    }
-    setReliquidando(true);
-    try {
-      const isVES = Boolean(cot.notas?.toLowerCase().includes("bolívares") || cot.notas?.toLowerCase().includes("bolivares"));
-      const isUsdBCV = Boolean(!isVES && (cot.notas?.includes("Dólares Ref. BCV") || cot.notas?.includes("Dolares Ref. BCV")));
-
-      // Limpiar nota previa de tasa y agregar la actualizada
-      const notasLimpias = (cot.notas || "").replace(/\[Cotización (emitida|actualizada) en.*?\]/g, "").trim();
-      const nuevaNota = isVES
-        ? `[Cotización actualizada a Tasa BCV: Bs. ${tasaBcvHoy.toFixed(2)} | Liquidable a tasa BCV del día de pago]`
-        : `[Cotización actualizada a Dólares Ref. BCV | Tasa BCV: Bs. ${tasaBcvHoy.toFixed(2)} | Liquidable a tasa BCV del día de pago]`;
-      const notasFinales = [notasLimpias, nuevaNota].filter(Boolean).join(" ");
-
-      const { error } = await supabase
-        .from("cotizaciones")
-        .update({
-          tasa_bcv: tasaBcvHoy,
-          notas: notasFinales,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", cot.id);
-
-      if (error) throw error;
-
-      const cotActualizada = { ...cot, tasa_bcv: tasaBcvHoy, notas: notasFinales };
-      setCotizaciones(prev => prev.map(c => c.id === cot.id ? cotActualizada : c));
-      setSelected(cotActualizada);
-      alert(`✓ Cotización ${cot.numero_cotizacion} reliquidada con éxito a la tasa oficial de hoy (Bs. ${tasaBcvHoy.toFixed(2)} / USD).`);
-    } catch (err: any) {
-      console.error("Error al reliquidar cotización:", err);
-      alert("Error al reliquidar: " + (err.message || "desconocido"));
-    } finally {
-      setReliquidando(false);
-    }
+  // ── Filtrado & Seguimiento ────────────────────────────────
+  const getDiasSinRespuesta = (c: CotizacionDB) => {
+    if (c.estado !== "enviada") return 0;
+    const base = new Date(c.fecha || c.created_at).getTime();
+    if (isNaN(base)) return 0;
+    return Math.floor((Date.now() - base) / (1000 * 60 * 60 * 24));
   };
 
-  // ── Filtrado ──────────────────────────────────────────────
+  const seguimientoCount = useMemo(
+    () => cotizaciones.filter(c => getDiasSinRespuesta(c) >= 5).length,
+    [cotizaciones]
+  );
+
   const cotFiltradas = useMemo(() =>
     cotizaciones.filter(c => {
+      if (onlySeguimiento && getDiasSinRespuesta(c) < 5) return false;
       if (!query) return true;
       const q = query.toLowerCase();
       return (
@@ -265,10 +258,21 @@ export default function CRMManager() {
   const TarjetaCot = ({ cot, showTrash = true }: { cot: CotizacionDB; showTrash?: boolean }) => {
     const esRevision = cot.numero_cotizacion?.includes("-R");
 
+    const diasSinResp = getDiasSinRespuesta(cot);
     return (
       <div
+        draggable
+        onDragStart={e => {
+          setDraggedId(cot.id);
+          e.dataTransfer.setData("text/plain", cot.id);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        onDragEnd={() => {
+          setDraggedId(null);
+          setDragOverCol(null);
+        }}
         onClick={() => abrirDetalle(cot)}
-        className={`bg-[var(--ts-surface)] p-4 rounded-xl border border-[var(--ts-border)] shadow-xs hover:shadow-md hover:border-[var(--ts-red)]/40 transition-all relative group cursor-pointer ${updatingId === cot.id ? "opacity-50" : ""}`}
+        className={`bg-[var(--ts-surface)] p-4 rounded-xl border ${diasSinResp >= 5 ? "border-amber-500/50" : "border-[var(--ts-border)]"} shadow-xs hover:shadow-md hover:border-[var(--ts-red)]/40 transition-all relative group cursor-grab active:cursor-grabbing ${updatingId === cot.id || draggedId === cot.id ? "opacity-50" : ""}`}
       >
         <div className="flex justify-between items-start mb-1.5 gap-2">
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -341,17 +345,26 @@ export default function CRMManager() {
           </a>
         </div>
 
-        {/* Botón rápido para cotizaciones aprobadas */}
-        {(["aprobada", "aprobadas", "Aprobada", "Aprobadas"].includes(cot.estado)) && (
-          <div className="mt-2 pt-1.5 border-t border-[var(--ts-border-2)]">
-            <a
-              href={`/ordenes?cotizacion_id=${cot.id}`}
-              onClick={e => e.stopPropagation()}
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold border border-emerald-500/30 transition-colors shadow-xs"
-            >
-              <Wrench className="w-3 h-3" />
-              <span>Generar Orden de Trabajo</span>
-            </a>
+        {/* Alerta de seguimiento para cotizaciones enviadas >= 5 días sin respuesta */}
+        {diasSinResp >= 5 && (
+          <div className="mt-2 pt-1.5 border-t border-amber-500/20 flex items-center justify-between gap-2 text-[11px] font-semibold text-amber-400">
+            <span className="flex items-center gap-1">
+              <BellRing className="w-3 h-3 shrink-0" />
+              Seguimiento ({diasSinResp}d sin resp.)
+            </span>
+            {cot.clientes?.telefono && (
+              <a
+                href={`https://wa.me/${telefonoParaWhatsApp(cot.clientes.telefono)}?text=${encodeURIComponent(
+                  `Hola ${cot.clientes?.nombre || ""}, le escribimos para hacer seguimiento a su cotización ${cot.numero_cotizacion} enviada hace ${diasSinResp} días. ¿Tiene alguna duda o desea aprobarla?`
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={e => e.stopPropagation()}
+                className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[10px] font-bold"
+              >
+                Recordar
+              </a>
+            )}
           </div>
         )}
 
@@ -396,7 +409,23 @@ export default function CRMManager() {
           />
         </div>
 
-        <div className="flex bg-[var(--ts-bg)] p-1 rounded-lg border border-[var(--ts-border)] w-full sm:w-auto gap-0.5">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+          <button
+            onClick={() => setOnlySeguimiento(v => !v)}
+            className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all whitespace-nowrap ${
+              onlySeguimiento
+                ? "bg-amber-500/20 border-amber-500/50 text-amber-300"
+                : seguimientoCount > 0
+                ? "bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/15"
+                : "bg-[var(--ts-bg)] border-[var(--ts-border)] text-[var(--ts-text-muted)]"
+            }`}
+            title="Filtrar cotizaciones enviadas con 5 o más días sin respuesta"
+          >
+            <BellRing className="w-3.5 h-3.5" />
+            Seguimiento +5d ({seguimientoCount})
+          </button>
+
+          <div className="flex bg-[var(--ts-bg)] p-1 rounded-lg border border-[var(--ts-border)] w-full sm:w-auto gap-0.5">
           {[
             { mode: "kanban",   icon: LayoutGrid, label: "Pipeline" },
             { mode: "list",     icon: List,       label: "Historial" },
@@ -413,6 +442,7 @@ export default function CRMManager() {
             </button>
           ))}
         </div>
+        </div>
       </div>
 
       {loading ? (
@@ -425,8 +455,29 @@ export default function CRMManager() {
           {/* ── KANBAN ── */}
           {viewMode === "kanban" && (
             <div className="flex gap-4 overflow-x-auto pb-4 snap-x">
-              {COLUMNAS.map(col => (
-                <div key={col.id} className="min-w-[280px] flex-1 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl flex flex-col snap-center">
+              {COLUMNAS.map(col => {
+                const targetEstado = col.estados[col.estados.length - 1];
+                const isOver = dragOverCol === col.id;
+                return (
+                <div
+                  key={col.id}
+                  onDragOver={e => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dragOverCol !== col.id) setDragOverCol(col.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverCol === col.id) setDragOverCol(null);
+                  }}
+                  onDrop={e => {
+                    e.preventDefault();
+                    const id = e.dataTransfer.getData("text/plain") || draggedId;
+                    setDragOverCol(null);
+                    setDraggedId(null);
+                    if (id) handleUpdateEstado(id, targetEstado);
+                  }}
+                  className={`min-w-[280px] flex-1 bg-[var(--ts-surface-2)] border rounded-xl flex flex-col snap-center transition-colors ${isOver ? "border-blue-500 ring-2 ring-blue-500/20" : "border-[var(--ts-border)]"}`}
+                >
                   <div className="px-4 py-3 border-b border-[var(--ts-border)] flex justify-between items-center bg-[var(--ts-surface-2)] rounded-t-xl">
                     <h3 className="font-bold text-xs text-[var(--ts-text-primary)] uppercase tracking-wide">{col.label}</h3>
                     <span className="bg-[var(--ts-surface)] text-[var(--ts-text-muted)] text-xs font-bold px-2 py-0.5 rounded-full shadow-sm">
@@ -436,13 +487,14 @@ export default function CRMManager() {
                   <div className="p-3 flex-1 flex flex-col gap-3 min-h-[400px]">
                     {colsData[col.id].map(cot => <TarjetaCot key={cot.id} cot={cot} />)}
                     {colsData[col.id].length === 0 && (
-                      <div className="flex-1 flex items-center justify-center text-xs text-[var(--ts-text-muted)] border-2 border-dashed border-[var(--ts-border)] rounded-lg">
-                        Sin cotizaciones
+                      <div className={`flex-1 flex items-center justify-center text-xs border-2 border-dashed rounded-lg transition-colors ${isOver ? "border-blue-500/60 text-blue-400 bg-blue-500/5" : "border-[var(--ts-border)] text-[var(--ts-text-muted)]"}`}>
+                        {isOver ? `Soltar aquí para mover a ${col.label}` : "Sin cotizaciones"}
                       </div>
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -796,14 +848,6 @@ export default function CRMManager() {
                             </p>
                           </div>
                         </div>
-                        <button
-                          onClick={() => handleReliquidarCot(selected)}
-                          disabled={reliquidando}
-                          className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/40 text-xs font-bold transition-all disabled:opacity-50"
-                        >
-                          <RotateCcw className={`w-3.5 h-3.5 ${reliquidando ? "animate-spin" : ""}`} />
-                          <span>{reliquidando ? "Reliquidando..." : "Actualizar cotización a Tasa BCV de hoy"}</span>
-                        </button>
                       </div>
                     )}
 
@@ -829,6 +873,20 @@ export default function CRMManager() {
 
               {/* ── Acciones del drawer ── */}
               <div className="p-5 border-t border-[var(--ts-border)] space-y-2.5">
+                {/* Link Público de Aprobación */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = `${window.location.origin}/c/${selected.id}`;
+                    navigator.clipboard?.writeText(url);
+                    alert(`Enlace público copiado: ${url}`);
+                  }}
+                  className="w-full flex items-center justify-center gap-2 bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-blue-400 text-xs font-bold py-2 rounded-xl transition-colors"
+                >
+                  <GitBranch className="w-3.5 h-3.5" />
+                  Copiar Link de Aprobación Online
+                </button>
+
                 {/* Botones de Edición y Duplicación */}
                 <div className="grid grid-cols-2 gap-2">
                   <a
@@ -849,16 +907,6 @@ export default function CRMManager() {
                   </a>
                 </div>
 
-                {(["aprobada", "aprobadas", "Aprobada", "Aprobadas"].includes(selected.estado)) && (
-                  <a
-                    href={`/ordenes?cotizacion_id=${selected.id}`}
-                    className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 rounded-xl transition-colors shadow-xs"
-                  >
-                    <Wrench className="w-4 h-4" />
-                    Generar Orden de Trabajo (OT)
-                  </a>
-                )}
-
                 <button
                   onClick={() => handleRedescargarCot(selected)}
                   disabled={regenerando || loadingDetalles || detalles.length === 0}
@@ -870,12 +918,12 @@ export default function CRMManager() {
 
                 {selected.clientes?.telefono && (
                   <a
-                    href={`https://wa.me/${selected.clientes.telefono.replace(/\D/g, "")}?text=${encodeURIComponent(
+                    href={`https://wa.me/${telefonoParaWhatsApp(selected.clientes.telefono)}?text=${encodeURIComponent(
                       isSelectedVES
-                        ? `Hola, adjunto la cotización ${selected.numero_cotizacion} de TecnoSmart VZL por un total de Bs. ${(totalBsHoy > 0 ? totalBsHoy : totalBsEmision).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Ref. $${totalUsd.toFixed(2)} USD liquidable a Tasa BCV del día de pago).`
+                        ? `Hola, adjunto la cotización ${selected.numero_cotizacion} de Zentra ERP por un total de Bs. ${(totalBsHoy > 0 ? totalBsHoy : totalBsEmision).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Ref. $${totalUsd.toFixed(2)} USD liquidable a Tasa BCV del día de pago).`
                         : isSelectedUsdBCV
-                        ? `Hola, adjunto la cotización ${selected.numero_cotizacion} de TecnoSmart VZL por un total de $${totalUsd.toFixed(2)} USD (Referencia BCV Bs. ${(tasaBcvHoy > 0 ? tasaBcvHoy : cotTasaBcv).toFixed(2)}: Bs. ${(totalBsHoy > 0 ? totalBsHoy : totalBsEmision).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} liquidable al día de pago).`
-                        : `Hola, adjunto la cotización ${selected.numero_cotizacion} de TecnoSmart VZL por un total de ${formatUSD(selected.total)}.`
+                        ? `Hola, adjunto la cotización ${selected.numero_cotizacion} de Zentra ERP por un total de $${totalUsd.toFixed(2)} USD (Referencia BCV Bs. ${(tasaBcvHoy > 0 ? tasaBcvHoy : cotTasaBcv).toFixed(2)}: Bs. ${(totalBsHoy > 0 ? totalBsHoy : totalBsEmision).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} liquidable al día de pago).`
+                        : `Hola, adjunto la cotización ${selected.numero_cotizacion} de Zentra ERP por un total de ${formatUSD(selected.total)}.`
                     )}`}
                     target="_blank"
                     rel="noreferrer"

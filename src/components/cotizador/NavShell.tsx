@@ -17,7 +17,11 @@ import {
   Calculator, AlertOctagon, PhoneCall, Radio, Eye
 } from "lucide-react";
 import { useUsuario } from "@/hooks/useUsuario";
+import { useEmpresa } from "@/hooks/useEmpresa";
 import { supabase } from "@/lib/supabase/client";
+import { GuidedTourTrigger } from "@/components/cotizador/GuidedTour";
+import { ZentraLogo } from "@/components/brand/ZentraLogo";
+import { calcularEstadoCobranza } from "@/lib/saasBilling";
 
 import { tienePermiso } from "@/lib/permissions";
 
@@ -48,23 +52,19 @@ export interface SidebarSection {
 }
 
 const MODULE_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  "/dashboard": { bg: "bg-red-500/15", text: "text-red-400", border: "border-red-500/30" },
+  "/dashboard": { bg: "bg-blue-500/15", text: "text-blue-400", border: "border-blue-500/30" },
   "/crm": { bg: "bg-amber-500/15", text: "text-amber-400", border: "border-amber-500/30" },
   "/facturacion": { bg: "bg-emerald-500/15", text: "text-emerald-400", border: "border-emerald-500/30" },
   "/historial-facturas": { bg: "bg-teal-500/15", text: "text-teal-400", border: "border-teal-500/30" },
   "/clientes": { bg: "bg-cyan-500/15", text: "text-cyan-400", border: "border-cyan-500/30" },
-  "/suscripciones": { bg: "bg-blue-500/15", text: "text-blue-400", border: "border-blue-500/30" },
-  "/ordenes": { bg: "bg-purple-500/15", text: "text-purple-400", border: "border-purple-500/30" },
-  "/agenda": { bg: "bg-indigo-500/15", text: "text-indigo-400", border: "border-indigo-500/30" },
-  "/cuadrillas": { bg: "bg-orange-500/15", text: "text-orange-400", border: "border-orange-500/30" },
-  "/materiales": { bg: "bg-rose-500/15", text: "text-rose-400", border: "border-rose-500/30" },
-  "/actas": { bg: "bg-emerald-500/15", text: "text-emerald-400", border: "border-emerald-500/30" },
-  "/herramientas": { bg: "bg-sky-500/15", text: "text-sky-400", border: "border-sky-500/30" },
   "/inventario": { bg: "bg-blue-500/15", text: "text-blue-400", border: "border-blue-500/30" },
   "/servicios": { bg: "bg-violet-500/15", text: "text-violet-400", border: "border-violet-500/30" },
   "/importar": { bg: "bg-slate-500/15", text: "text-slate-300", border: "border-slate-500/30" },
+  "/proveedores": { bg: "bg-orange-500/15", text: "text-orange-400", border: "border-orange-500/30" },
+  "/kardex": { bg: "bg-indigo-500/15", text: "text-indigo-400", border: "border-indigo-500/30" },
+  "/almacenes": { bg: "bg-sky-500/15", text: "text-sky-400", border: "border-sky-500/30" },
+  "/reportes": { bg: "bg-purple-500/15", text: "text-purple-400", border: "border-purple-500/30" },
   "/finanzas": { bg: "bg-emerald-500/15", text: "text-emerald-400", border: "border-emerald-500/30" },
-  "/soporte": { bg: "bg-red-500/15", text: "text-red-400", border: "border-red-500/30" },
   "/marketing": { bg: "bg-pink-500/15", text: "text-pink-400", border: "border-pink-500/30" },
   "/equipo": { bg: "bg-yellow-500/15", text: "text-yellow-400", border: "border-yellow-500/30" },
   "/novedades": { bg: "bg-cyan-500/15", text: "text-cyan-400", border: "border-cyan-500/30" },
@@ -89,67 +89,43 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     permisoGrupo: "ventas",
     items: [
       { href: "/crm",                icon: FileEdit, label: "Cotizaciones & CRM", permiso: "ventas.cotizar" },
-      { href: "/facturacion",        icon: Receipt,  label: "Facturación",        permiso: "ventas.facturar" },
+      { href: "/facturacion",        icon: Receipt,  label: "Facturación / POS",  permiso: "ventas.facturar" },
       { href: "/historial-facturas", icon: History,  label: "Historial de Facturas", permiso: "ventas.ver_global" },
       { href: "/clientes",          icon: Users,    label: "Directorio de Clientes", permiso: "ventas.clientes" },
-      { href: "/suscripciones",     icon: Globe,    label: "Suscripciones (MRR)", permiso: "inventario.suscripciones" },
     ],
   },
 
-  // ── 3. OPERACIONES TÉCNICAS & OBRAS ──────────────────
-  {
-    id: "proyectos",
-    title: "OPERACIONES & OBRAS",
-    permisoGrupo: "proyectos",
-    items: [
-      { href: "/ordenes",      icon: Wrench,         label: "Órdenes de Trabajo", permiso: "proyectos.ver_propias" },
-      { href: "/agenda",       icon: Calendar,       label: "Calendario de Obras", permiso: "proyectos.agenda" },
-      { href: "/cuadrillas",   icon: HardHat,        label: "Cuadrillas & Técnicos", permiso: "proyectos.asignar_cuadrillas" },
-      { href: "/materiales",   icon: Boxes,          label: "Requisición de Materiales", permiso: "proyectos.materiales" },
-      { href: "/actas",        icon: ClipboardCheck, label: "Actas de Entrega & Firma", permiso: "proyectos.actas" },
-      { href: "/herramientas", icon: Calculator,     label: "Cálculos CCTV & Campo", permiso: "proyectos.ver_propias" },
-    ],
-  },
-
-  // ── 4. ALMACÉN & CATÁLOGO TÉCNICO ────────────────────
+  // ── 3. ALMACÉN & CATÁLOGO ───────────────────────────────
   {
     id: "inventario",
     title: "ALMACÉN & CATÁLOGO",
     permisoGrupo: "inventario",
     items: [
-      { href: "/inventario", icon: Package,     label: "Inventario de Equipos", permiso: "inventario.ver" },
-      { href: "/servicios",  icon: Wrench,      label: "Servicios & Mano de Obra", permiso: "inventario.ver" },
+      { href: "/inventario", icon: Package,     label: "Inventario de Productos", permiso: "inventario.ver" },
+      { href: "/servicios",  icon: Wrench,      label: "Servicios", permiso: "inventario.ver" },
       { href: "/importar",   icon: UploadCloud, label: "Carga Masiva (CSV)", permiso: "inventario.importar" },
       {
-        href: "#placeholder-kardex",
+        href: "/kardex",
         icon: ArrowUpDown,
         label: "Kardex & Movimientos",
-        badge: "PRÓX",
         permiso: "inventario.gestionar",
-        isPlaceholder: true,
-        placeholder: {
-          title: "Kardex y Trazabilidad de Almacén",
-          description: "Historial auditable de entradas por compra, salidas a proyectos técnicos, devoluciones y ajustes por merma.",
-          icon: ArrowUpDown
-        }
       },
       {
-        href: "#placeholder-proveedores",
+        href: "/proveedores",
         icon: Truck,
         label: "Proveedores & Compras",
-        badge: "PRÓX",
         permiso: "inventario.gestionar",
-        isPlaceholder: true,
-        placeholder: {
-          title: "Directorio de Proveedores y Compras",
-          description: "Control de órdenes de compra a mayoristas de tecnología, registro de facturas recibidas y cálculo automático de costo promedio.",
-          icon: Truck
-        }
+      },
+      {
+        href: "/almacenes",
+        icon: Boxes,
+        label: "Multi-Almacén",
+        permiso: "inventario.gestionar",
       },
     ],
   },
 
-  // ── 5. FINANZAS & TESORERÍA ──────────────────────────
+  // ── 4. FINANZAS & TESORERÍA ──────────────────────────
   {
     id: "finanzas",
     title: "FINANZAS & TESORERÍA",
@@ -162,99 +138,20 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       { href: "/finanzas?tab=cxc",         icon: Clock,      label: "Cuentas por Cobrar (CxC)", permiso: "finanzas.cxc" },
       { href: "/finanzas?tab=cxp",         icon: CreditCard, label: "Cuentas por Pagar (CxP)", permiso: "finanzas.cxp" },
       { href: "/finanzas?tab=movimientos", icon: ArrowUpDown,label: "Libro de Movimientos", permiso: "finanzas.dashboard" },
+      { href: "/reportes",                 icon: ClipboardCheck, label: "Reportes & Libros SENIAT", permiso: "finanzas.reportes" },
     ],
   },
 
-  // ── 6. SOPORTE & POSTVENTA ───────────────────────────
-  {
-    id: "soporte",
-    title: "SOPORTE & POSTVENTA",
-    badge: "ACTIVO",
-    badgeColor: "emerald",
-    permisoGrupo: "soporte",
-    items: [
-      { href: "/soporte?tab=tickets",   icon: LifeBuoy,    label: "Mesa de Ayuda (Tickets)", permiso: "soporte.tickets" },
-      { href: "/soporte?tab=garantias", icon: ShieldCheck, label: "Garantías & Seriales (1a)", permiso: "soporte.garantias" },
-      { href: "/soporte?tab=wiki",      icon: BookOpen,    label: "Base de Conocimiento", permiso: "soporte.wiki" },
-    ],
-  },
-
-  // ── 7. MARKETING & LEADS WEB ─────────────────────────
-  {
-    id: "marketing",
-    title: "MARKETING & LEADS",
-    badge: "ACTIVO",
-    badgeColor: "emerald",
-    permisoGrupo: "marketing",
-    items: [
-      { href: "/marketing?tab=leads",    icon: Megaphone,     label: "Bandeja de Leads Web", permiso: "marketing.leads" },
-      { href: "/marketing?tab=whatsapp", icon: MessageSquare, label: "Enlaces WhatsApp UTM", permiso: "marketing.leads" },
-      { href: "/marketing?tab=email",    icon: Send,          label: "Campañas Email (Resend)", permiso: "marketing.campanas" },
-      { href: "/marketing?tab=funnel",   icon: BarChart3,     label: "Embudo de Conversión", permiso: "marketing.leads" },
-    ],
-  },
-
-  // ── 8. ADMINISTRACIÓN & SISTEMA ───────────────────────
+  // ── 5. ADMINISTRACIÓN & SISTEMA ───────────────────────
   {
     id: "configuracion",
     title: "ADMINISTRACIÓN",
     items: [
-      { href: "/equipo", icon: UserCheck, label: "Mi Equipo & Roles", permiso: "administracion.roles" },
-      { href: "/menu",   icon: Settings,  label: "Ajustes de Empresa", permiso: "administracion.configuracion" },
-      { href: "/perfil", icon: UserIcon,  label: "Mi Perfil" },
-      { href: "/novedades", icon: Sparkles, label: "Novedades & Versiones" },
-    ],
-  },
-];
-
-// ── Configuración Exclusiva de Navegación de Campo (tec.somostecnosmart.com) ─
-const SECCIONES_TECNICO: SidebarSection[] = [
-  {
-    id: "operaciones_campo",
-    title: "OPERACIONES EN CAMPO",
-    items: [
-      { href: "/ordenes",      icon: Wrench,         label: "Mis Órdenes de Trabajo" },
-      { href: "/materiales",   icon: Boxes,          label: "Requisición de Materiales" },
-      { href: "/actas",        icon: ClipboardCheck, label: "Actas de Entrega & Firma" },
-      { href: "/agenda",       icon: Calendar,       label: "Calendario de Obras" },
-      { href: "/herramientas", icon: Calculator,     label: "Cálculos CCTV & Campo" },
-      { href: "/cuadrillas",   icon: HardHat,        label: "Mi Cuadrilla" },
-    ],
-  },
-  {
-    id: "catalogo_campo",
-    title: "CONSULTA TÉCNICA",
-    items: [
-      { href: "/inventario",   icon: Package,        label: "Catálogo de Equipos" },
-      { href: "/servicios",    icon: Wrench,         label: "Servicios & Mano de Obra" },
-    ],
-  },
-  {
-    id: "cuenta",
-    title: "MI CUENTA",
-    items: [
-      { href: "/perfil",       icon: UserIcon,       label: "Mi Perfil Técnico" },
-    ],
-  },
-];
-
-// ── Configuración Exclusiva para Técnicos Aliados B2B (tec.somostecnosmart.com) ─
-const SECCIONES_TECNICO_ALIADO: SidebarSection[] = [
-  {
-    id: "aliado_b2b",
-    title: "PORTAL TÉCNICO ALIADO",
-    items: [
-      { href: "/ordenes",      icon: Wrench,         label: "Mis Obras & Clientes" },
-      { href: "/herramientas", icon: Calculator,     label: "Cálculos CCTV & Campo" },
-      { href: "/inventario",   icon: Package,        label: "Catálogo Mayorista (-15%)" },
-      { href: "/soporte",      icon: LifeBuoy,       label: "Soporte & Garantías" },
-    ],
-  },
-  {
-    id: "cuenta",
-    title: "MI CUENTA",
-    items: [
-      { href: "/perfil",       icon: UserIcon,       label: "Mi Perfil Aliado" },
+      { href: "/equipo",         icon: UserCheck,  label: "Mi Equipo & Roles", permiso: "administracion.roles" },
+      { href: "/menu",           icon: Settings,   label: "Ajustes de Empresa", permiso: "administracion.configuracion" },
+      { href: "/mi-suscripcion", icon: CreditCard, label: "Mi Suscripción y Pagos", permiso: "administracion.configuracion" },
+      { href: "/perfil",         icon: UserIcon,   label: "Mi Perfil" },
+      { href: "/novedades",      icon: Sparkles,   label: "Novedades & Versiones" },
     ],
   },
 ];
@@ -272,34 +169,24 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
     esSimulando,
     loading: cargandoUsuario
   } = useUsuario();
+  const { empresa } = useEmpresa();
   const [mounted, setMounted] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState("");
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [activePlaceholder, setActivePlaceholder] = useState<PlaceholderInfo | null>(null);
-  const [isTecHost, setIsTecHost] = useState(false);
-  const [sosModalOpen, setSosModalOpen] = useState(false);
-
-  // Detección de subdominio tec. (producción o tec.localhost:3000)
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const host = window.location.hostname.toLowerCase();
-      setIsTecHost(host.startsWith("tec.") || host.startsWith("tec.localhost"));
-    }
-  }, []);
+  const [soporteOpen, setSoporteOpen] = useState(false);
+  const [soporteAsunto, setSoporteAsunto] = useState("");
+  const [soporteMensaje, setSoporteMensaje] = useState("");
+  const [soporteEnviando, setSoporteEnviando] = useState(false);
+  const [soporteEnviado, setSoporteEnviado] = useState(false);
 
   // Secciones expandidas en el Sidebar Desktop
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     inicio: true,
     ventas: true,
     inventario: true,
-    suscripciones: true,
-    proyectos: true,
-    operaciones_campo: true,
-    catalogo_campo: true,
-    cuenta: true,
     finanzas: false,
-    soporte: false,
     marketing: false,
     configuracion: true,
   });
@@ -307,16 +194,7 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
   // Permisos efectivos del usuario activo
   const permisosUsuario: string[] = usuario?.roles?.permisos || (usuario?.rol_id === "admin" ? ["*"] : []);
 
-  // Perfil Técnico Operativo / Subdominio tec.
-  const esTecnicoAliado = usuario?.rol_id === "tecnico_aliado";
-  const esModoTecnico = isTecHost || esTecnicoAliado || usuario?.rol_id === "tecnico" || usuario?.rol_id === "lider_tecnico" || (!tienePermiso(permisosUsuario, "ventas.cotizar") && tienePermiso(permisosUsuario, "proyectos.ver_propias"));
-
-  // Catálogo de secciones según contexto (Aliado B2B vs Campo Interno vs ERP Central)
-  const seccionesActivas = esTecnicoAliado
-    ? SECCIONES_TECNICO_ALIADO
-    : esModoTecnico
-    ? SECCIONES_TECNICO
-    : SIDEBAR_SECTIONS;
+  const seccionesActivas = SIDEBAR_SECTIONS;
 
   const esSuperAdminReal = usuarioReal?.rol_id === "admin" || (usuarioReal?.roles?.permisos || []).includes("*");
 
@@ -352,6 +230,8 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = async () => {
     try {
+      localStorage.removeItem("zentra_demo_session");
+      document.cookie = "zentra_demo=; path=/; max-age=0";
       await supabase.auth.signOut();
     } catch (e) {
       console.error(e);
@@ -413,15 +293,15 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
       desc: "Crear propuesta comercial",
       href: "/nueva",
       icon: FileEdit,
-      color: "bg-red-500/10 text-[var(--ts-red)] border-red-500/20",
+      color: "bg-blue-500/10 text-blue-500 border-blue-500/20",
       permiso: "ventas.cotizar",
     },
     {
-      label: "Facturación",
-      desc: "Emitir factura o venta",
+      label: "Facturación / POS",
+      desc: "Emitir factura o venta rápida",
       href: "/facturacion",
       icon: Receipt,
-      color: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+      color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20",
       permiso: "ventas.facturar",
     },
     {
@@ -429,32 +309,16 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
       desc: "Alta de contacto o empresa",
       href: "/clientes",
       icon: Users,
-      color: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+      color: "bg-cyan-500/10 text-cyan-500 border-cyan-500/20",
       permiso: "ventas.clientes",
-    },
-    {
-      label: "Orden de Trabajo",
-      desc: "Crear misión técnica",
-      href: "/ordenes",
-      icon: Wrench,
-      color: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-      permiso: "proyectos.crear_ordenes",
     },
     {
       label: "Consultar Stock",
       desc: "Ver precios y existencias",
       href: "/inventario",
       icon: Package,
-      color: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
+      color: "bg-purple-500/10 text-purple-500 border-purple-500/20",
       permiso: "inventario.ver",
-    },
-    {
-      label: "Flota Starlink",
-      desc: "Terminales y suscripciones",
-      href: "/suscripciones?tab=starlink",
-      icon: Globe,
-      color: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/20",
-      permiso: "inventario.suscripciones",
     },
   ];
 
@@ -470,7 +334,7 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className={`min-h-screen bg-[var(--ts-bg)] transition-colors duration-200 ${!isLoginPage ? "pb-20 md:pb-0" : ""}`}>
+    <div className={`min-h-screen bg-[var(--ts-bg)] transition-colors duration-200 ${!isLoginPage ? "pb-24 md:pb-0" : ""}`}>
 
       {!isLoginPage ? (
         <div className="flex min-h-screen">
@@ -482,34 +346,34 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
             
             {/* Header del Sidebar: Logo */}
             <div className="p-4 flex items-center justify-between border-b border-[var(--ts-border)]">
-              <Link href={esModoTecnico ? "/ordenes" : "/dashboard"} className="flex items-center gap-2.5 group">
-                <Image
-                  src="/brands/isotipo/isotipo-rojo.png"
-                  alt="TecnoSmart"
-                  width={30}
-                  height={30}
-                  className="h-7 w-auto object-contain transition-transform group-hover:scale-105"
-                />
-                <div className="flex flex-col leading-none">
+              <Link href="/dashboard" className="flex items-center gap-2.5 group">
+                {empresa.logo_url ? (
+                  <img
+                    src={empresa.logo_url}
+                    alt={empresa.nombre}
+                    className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 shadow-sm"
+                  />
+                ) : (
+                  <ZentraLogo variant="icon" size={32} />
+                )}
+                <div className="flex flex-col leading-none min-w-0">
                   <div className="flex items-center gap-1">
-                    <span className="font-black text-sm tracking-tight text-[var(--ts-text-primary)]">
-                      Tecno<span className="text-[var(--ts-red)]">Smart</span>
+                    <span className="font-black text-sm tracking-tight text-[var(--ts-text-primary)] truncate max-w-[125px]">
+                      {empresa.nombre || "Zentra"}
                     </span>
-                    <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-widest ml-1 ${
-                      esModoTecnico ? "bg-[var(--ts-red)] text-white" : "bg-[var(--ts-red-subtle)] text-[var(--ts-red)]"
-                    }`}>
-                      {esModoTecnico ? "CAMPO" : "ERP"}
+                    <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-widest ml-1 bg-blue-500/15 text-blue-500">
+                      ERP
                     </span>
                   </div>
-                  <span className="text-[9px] text-[var(--ts-text-muted)] font-semibold mt-0.5">
-                    {esModoTecnico ? "Técnicos & Obras" : "Venezuela"}
+                  <span className="text-[9px] text-[var(--ts-text-muted)] font-semibold mt-0.5 truncate">
+                    {empresa.rif || "Zentra SaaS"}
                   </span>
                 </div>
               </Link>
             </div>
 
-            {/* Botón CTA Superior: + Nueva Cotización (Solo en ERP Administrativo) */}
-            {!esModoTecnico && tienePermiso(permisosUsuario, "ventas.cotizar") && (
+            {/* Botón CTA Superior: + Nueva Cotización */}
+            {tienePermiso(permisosUsuario, "ventas.cotizar") && (
               <div className="p-3 pb-2">
                 <Link
                   href="/nueva"
@@ -688,52 +552,38 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
                 >
                   <Menu className="w-5 h-5" />
                 </button>
-                <Link href={esModoTecnico ? "/ordenes" : "/dashboard"} className="flex items-center gap-1.5">
-                  <Image
-                    src="/brands/isotipo/isotipo-rojo.png"
-                    alt="TecnoSmart"
-                    width={26}
-                    height={26}
-                    className="h-6 w-auto object-contain"
-                    priority
-                  />
-                  <span className="font-black text-sm tracking-tight text-[var(--ts-text-primary)]">
-                    Tecno<span className="text-[var(--ts-red)]">Smart</span>
+                <Link href="/dashboard" className="flex items-center gap-1.5">
+                  {empresa.logo_url ? (
+                    <img
+                      src={empresa.logo_url}
+                      alt={empresa.nombre}
+                      className="w-6 h-6 rounded-md object-contain bg-white p-0.5 shadow-sm"
+                    />
+                  ) : (
+                    <ZentraLogo variant="icon" size={24} />
+                  )}
+                  <span className="font-black text-sm tracking-tight text-[var(--zentra-text-primary)] truncate max-w-[130px]">
+                    {empresa.nombre || "Zentra"}
                   </span>
-                  <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-widest ${
-                    esModoTecnico ? "bg-[var(--ts-red)] text-white" : "bg-[var(--ts-red-subtle)] text-[var(--ts-red)]"
-                  }`}>
-                    {esModoTecnico ? "CAMPO" : "ERP"}
+                  <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-widest bg-blue-500/15 text-blue-500">
+                    ERP
                   </span>
                 </Link>
               </div>
 
               <div className="flex items-center gap-1.5">
-                {/* Botón SOS / Incidencia Operativa para Técnicos */}
-                {esModoTecnico && (
-                  <button
-                    type="button"
-                    onClick={() => setSosModalOpen(true)}
-                    className="flex items-center gap-1 px-2.5 h-8 rounded-lg bg-red-600/15 hover:bg-red-600/25 border border-red-600/40 text-red-500 font-black text-[11px] active:scale-95 transition-all shadow-xs"
-                    title="SOS / Soporte a Ingeniería"
-                  >
-                    <AlertOctagon className="w-3.5 h-3.5 animate-pulse text-red-500" />
-                    <span>SOS</span>
-                  </button>
-                )}
-
-                {/* Acceso Rápido a Herramientas de Cálculo */}
-                <Link
-                  href="/herramientas"
-                  className={`p-2 rounded-xl transition-colors ${
-                    isActive("/herramientas")
-                      ? "bg-[var(--ts-red-subtle)] text-[var(--ts-red)]"
-                      : "text-[var(--ts-text-muted)] hover:text-[var(--ts-text-primary)] hover:bg-[var(--ts-surface-2)]"
-                  }`}
-                  title="Cálculos Técnicos CCTV"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSoporteEnviado(false);
+                    setSoporteOpen(true);
+                  }}
+                  className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 active:scale-95 transition"
+                  title="Soporte Zentra"
+                  aria-label="Soporte Zentra"
                 >
-                  <Calculator className="w-4 h-4" />
-                </Link>
+                  <LifeBuoy className="w-4 h-4" />
+                </button>
 
                 {/* Avatar Perfil Móvil */}
                 <Link
@@ -754,7 +604,7 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
             {/* Header Desktop Minimalista */}
             <header className="hidden md:flex h-14 bg-[var(--ts-surface)] border-b border-[var(--ts-border)] px-6 items-center justify-between sticky top-0 z-30 shadow-xs">
               <div className="flex items-center gap-2 text-xs text-[var(--ts-text-muted)] font-medium">
-                <span>TecnoSmart Portal</span>
+                <span>Zentra ERP</span>
                 <span>/</span>
                 <span className="text-[var(--ts-text-primary)] font-bold capitalize">
                   {pathname.split("/").filter(Boolean).pop() || "Dashboard"}
@@ -762,6 +612,20 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
               </div>
 
               <div className="flex items-center gap-3">
+                <GuidedTourTrigger pathname={pathname} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSoporteEnviado(false);
+                    setSoporteOpen(true);
+                  }}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 transition-colors"
+                  title="Enviar ticket de soporte a Zentra"
+                >
+                  <LifeBuoy className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Soporte Zentra</span>
+                </button>
+
                 {/* CONMUTADOR / SIMULADOR DE ROLES (Exclusivo Super Admin) */}
                 {esSuperAdminReal && (
                   <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs transition-all ${
@@ -782,9 +646,7 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
                       <option value="real">Super Admin (Real)</option>
                       <option value="administrador">Administración & Finanzas</option>
                       <option value="vendedor">Asesor Comercial</option>
-                      <option value="gerente">Gerente Operativo</option>
-                      <option value="tecnico">Técnico Cuadrilla</option>
-                      <option value="tecnico_aliado">Técnico Aliado B2B</option>
+                      <option value="almacen">Encargado de Almacén</option>
                     </select>
                     {esSimulando && (
                       <button
@@ -859,9 +721,56 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
+            {/* Banner de Morosidad / Período de Gracia */}
+            {(() => {
+              const cob = calcularEstadoCobranza(empresa.plan, empresa.fecha_corte, empresa.estado_suscripcion);
+              if (cob.estado === "en_gracia" || cob.estado === "mora_con_recargo") {
+                return (
+                  <div
+                    className={`px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold ${
+                      cob.estado === "mora_con_recargo"
+                        ? "bg-red-600 text-white"
+                        : "bg-amber-500 text-slate-950"
+                    }`}
+                  >
+                    <span>{cob.mensaje}</span>
+                    <Link
+                      href="/mi-suscripcion"
+                      className="px-3 py-1 rounded-lg bg-black/20 hover:bg-black/30 text-white text-[11px] font-black"
+                    >
+                      Reportar Pago (${cob.totalPagarUsd.toFixed(2)}) →
+                    </Link>
+                  </div>
+                );
+              }
+              return null;
+            })()}
+
             {/* Main Content Area */}
-            <main className="flex-1 min-w-0">
-              {children}
+            <main className="flex-1 min-w-0 pb-24 md:pb-8">
+              {(() => {
+                const cob = calcularEstadoCobranza(empresa.plan, empresa.fecha_corte, empresa.estado_suscripcion);
+                if (cob.estado === "suspendido" && pathname !== "/mi-suscripcion") {
+                  return (
+                    <div className="max-w-lg mx-auto my-16 p-8 rounded-2xl border border-red-500/30 bg-[var(--ts-surface)] text-center space-y-4">
+                      <AlertOctagon className="w-12 h-12 text-red-500 mx-auto" />
+                      <h2 className="text-xl font-black text-[var(--ts-text-primary)]">
+                        Servicio Suspendido por Mora
+                      </h2>
+                      <p className="text-xs text-[var(--ts-text-muted)] leading-relaxed">
+                        {cob.mensaje}
+                      </p>
+                      <Link
+                        href="/mi-suscripcion"
+                        className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                      >
+                        Ir a Mi Suscripción y Reportar Pago (${cob.totalPagarUsd.toFixed(2)})
+                      </Link>
+                    </div>
+                  );
+                }
+                return children;
+              })()}
             </main>
 
           </div>
@@ -893,7 +802,7 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-black text-[var(--ts-text-primary)] truncate leading-tight">
-                  {usuario?.nombre || "Usuario TecnoSmart"}
+                  {usuario?.nombre || "Usuario Zentra"}
                 </p>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span
@@ -958,9 +867,7 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
                     <option value="real">Super Admin (Real)</option>
                     <option value="administrador">Administración & Finanzas</option>
                     <option value="vendedor">Asesor Comercial</option>
-                    <option value="gerente">Gerente Operativo</option>
-                    <option value="tecnico">Técnico Cuadrilla</option>
-                    <option value="tecnico_aliado">Técnico Aliado B2B</option>
+                    <option value="almacen">Encargado de Almacén</option>
                   </select>
                 </div>
                 {esSimulando && (
@@ -1105,85 +1012,13 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
           BOTTOM NAV MÓVIL (ERGONOMÍA CON ACCIONES RÁPIDAS)
       ══════════════════════════════════════════════ */}
       {!isLoginPage && (() => {
-        if (esModoTecnico) {
-          // Bottom Navigation Bar dedicada para Técnicos e Instaladores (5 accesos de campo)
-          return (
-            <nav className="md:hidden fixed bottom-0 left-0 w-full bg-[#131318]/95 backdrop-blur-md border-t border-[#22222c] z-40 shadow-2xl">
-              <div className="flex items-center justify-around h-16 px-1">
-                {/* 1. Misiones */}
-                <Link
-                  href="/ordenes"
-                  className="flex flex-col items-center justify-center flex-1 h-full min-h-[48px] gap-1 transition-all active:scale-95"
-                >
-                  <div className={`p-1.5 rounded-xl transition-all ${isActive("/ordenes") ? "bg-[rgba(201,36,43,0.18)]" : ""}`}>
-                    <Wrench className={`w-5 h-5 transition-colors ${isActive("/ordenes") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`} />
-                  </div>
-                  <span className={`text-[10px] font-bold tracking-tight transition-colors ${isActive("/ordenes") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`}>
-                    Misiones
-                  </span>
-                </Link>
-
-                {/* 2. Materiales */}
-                <Link
-                  href="/materiales"
-                  className="flex flex-col items-center justify-center flex-1 h-full min-h-[48px] gap-1 transition-all active:scale-95"
-                >
-                  <div className={`p-1.5 rounded-xl transition-all ${isActive("/materiales") ? "bg-[rgba(201,36,43,0.18)]" : ""}`}>
-                    <Boxes className={`w-5 h-5 transition-colors ${isActive("/materiales") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`} />
-                  </div>
-                  <span className={`text-[10px] font-bold tracking-tight transition-colors ${isActive("/materiales") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`}>
-                    Materiales
-                  </span>
-                </Link>
-
-                {/* 3. Cálculos CCTV & Campo */}
-                <Link
-                  href="/herramientas"
-                  className="flex flex-col items-center justify-center flex-1 h-full min-h-[48px] gap-1 transition-all active:scale-95"
-                >
-                  <div className={`p-1.5 rounded-xl transition-all ${isActive("/herramientas") ? "bg-[rgba(201,36,43,0.18)]" : ""}`}>
-                    <Calculator className={`w-5 h-5 transition-colors ${isActive("/herramientas") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`} />
-                  </div>
-                  <span className={`text-[10px] font-bold tracking-tight transition-colors ${isActive("/herramientas") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`}>
-                    Cálculos
-                  </span>
-                </Link>
-
-                {/* 4. Agenda */}
-                <Link
-                  href="/agenda"
-                  className="flex flex-col items-center justify-center flex-1 h-full min-h-[48px] gap-1 transition-all active:scale-95"
-                >
-                  <div className={`p-1.5 rounded-xl transition-all ${isActive("/agenda") ? "bg-[rgba(201,36,43,0.18)]" : ""}`}>
-                    <Calendar className={`w-5 h-5 transition-colors ${isActive("/agenda") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`} />
-                  </div>
-                  <span className={`text-[10px] font-bold tracking-tight transition-colors ${isActive("/agenda") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`}>
-                    Agenda
-                  </span>
-                </Link>
-
-                {/* 5. Actas */}
-                <Link
-                  href="/actas"
-                  className="flex flex-col items-center justify-center flex-1 h-full min-h-[48px] gap-1 transition-all active:scale-95"
-                >
-                  <div className={`p-1.5 rounded-xl transition-all ${isActive("/actas") ? "bg-[rgba(201,36,43,0.18)]" : ""}`}>
-                    <ClipboardCheck className={`w-5 h-5 transition-colors ${isActive("/actas") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`} />
-                  </div>
-                  <span className={`text-[10px] font-bold tracking-tight transition-colors ${isActive("/actas") ? "text-[#c9242b]" : "text-[#a5a5b2]"}`}>
-                    Actas
-                  </span>
-                </Link>
-              </div>
-            </nav>
-          );
-        }
-
-        const tab2 = { href: "/crm", icon: Kanban, label: "Ventas", permiso: "ventas.crm" };
+        const tab2 = usuario?.rol_id === "cajero"
+          ? { href: "/facturacion", icon: Receipt, label: "POS / Caja", permiso: "ventas.facturar" }
+          : { href: "/crm", icon: Kanban, label: "Ventas", permiso: "ventas.crm" };
         const tab4 = { href: "/inventario", icon: Package, label: "Stock", permiso: "inventario.ver" };
 
         return (
-          <nav className="md:hidden fixed bottom-0 left-0 w-full bg-[var(--ts-surface)] border-t border-[var(--ts-border)] z-40 shadow-[var(--ts-shadow)]">
+          <nav className="md:hidden fixed bottom-0 left-0 w-full bg-[var(--ts-surface)]/95 backdrop-blur-md border-t border-[var(--ts-border)] z-40 shadow-[var(--ts-shadow)] pb-[env(safe-area-inset-bottom)]">
             <div className="flex items-end justify-around h-16 px-2">
 
               {/* Tab 1: Inicio */}
@@ -1352,71 +1187,85 @@ export default function NavShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* ══════════════════════════════════════════════
-          MODAL SOS: ASISTENCIA TÉCNICA E INCIDENCIAS EN CAMPO
-      ══════════════════════════════════════════════ */}
-      {sosModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-[#131318] border border-red-500/40 rounded-3xl max-w-sm w-full p-6 shadow-2xl relative text-center space-y-4 animate-modal-enter">
-            
-            <button
-              onClick={() => setSosModalOpen(false)}
-              className="absolute top-4 right-4 text-[#a5a5b2] hover:text-white p-2 rounded-xl"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="w-14 h-14 rounded-2xl bg-red-600/20 border border-red-600/40 text-red-500 flex items-center justify-center mx-auto">
-              <AlertOctagon className="w-8 h-8 animate-pulse" />
-            </div>
-
-            <div>
-              <h3 className="text-base font-black text-white">
-                Soporte de Ingeniería en Obra
+      {/* Modal Soporte Zentra SaaS */}
+      {soporteOpen && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--ts-border)] bg-[var(--ts-surface)] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[var(--ts-border)] pb-3">
+              <h3 className="text-sm font-black text-[var(--ts-text-primary)] flex items-center gap-2">
+                <LifeBuoy className="w-4 h-4 text-emerald-500" />
+                Soporte Técnico Zentra
               </h3>
-              <p className="text-xs text-[#a5a5b2] mt-1">
-                ¿Tienes un bloqueo técnico en sitio (falta de energía, corte de cable, sin línea de vista Starlink)?
-              </p>
+              <button type="button" onClick={() => setSoporteOpen(false)}>
+                <X className="w-4 h-4 text-[var(--ts-text-muted)]" />
+              </button>
             </div>
 
-            <div className="space-y-2.5 pt-2">
-              <a
-                href={`https://wa.me/584120000000?text=${encodeURIComponent(
-                  `*🚨 REPORTE DE INCIDENCIA EN CAMPO - TECNOSMART VZL*\n*Técnico:* ${usuario?.nombre || "Técnico en Campo"}\n*Estado:* Bloqueo operativo en obra / Solicito asistencia técnica urgente con ingeniería.`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-all shadow-lg shadow-emerald-900/30"
+            {soporteEnviado ? (
+              <div className="py-4 text-center space-y-3">
+                <p className="text-sm font-bold text-emerald-400">
+                  ¡Ticket enviado correctamente!
+                </p>
+                <p className="text-xs text-[var(--ts-text-muted)]">
+                  Nuestro equipo de soporte revisará tu caso pronto.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSoporteOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
+                >
+                  Cerrar
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSoporteEnviando(true);
+                  try {
+                    await fetch("/api/soporte-saas", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        empresaId: empresa.id || null,
+                        asunto: soporteAsunto,
+                        mensaje: soporteMensaje,
+                      }),
+                    });
+                    setSoporteAsunto("");
+                    setSoporteMensaje("");
+                    setSoporteEnviado(true);
+                  } finally {
+                    setSoporteEnviando(false);
+                  }
+                }}
+                className="space-y-3"
               >
-                <MessageSquare className="w-4 h-4" />
-                <span>WhatsApp a Base de Ingenieros</span>
-              </a>
-
-              <a
-                href="tel:+584120000000"
-                className="w-full h-12 bg-[#22222c] hover:bg-[#2a2a36] text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 border border-[#333342] active:scale-95 transition-all"
-              >
-                <PhoneCall className="w-4 h-4 text-[#c9242b]" />
-                <span>Llamada Directa a Central</span>
-              </a>
-
-              <Link
-                href="/herramientas"
-                onClick={() => setSosModalOpen(false)}
-                className="w-full h-12 bg-[#16161f] hover:bg-[#22222c] text-[#a5a5b2] hover:text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-2 border border-[#22222c] transition-all"
-              >
-                <Calculator className="w-4 h-4 text-[#c9242b]" />
-                <span>Abrir Calculadora CCTV & Voltajes</span>
-              </Link>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSosModalOpen(false)}
-              className="text-[11px] font-semibold text-[#6e6e78] hover:text-white pt-2 block mx-auto"
-            >
-              Cerrar y volver a la misión
-            </button>
+                <input
+                  type="text"
+                  required
+                  placeholder="Asunto (ej. Ayuda con carga masiva o impresora)"
+                  value={soporteAsunto}
+                  onChange={(e) => setSoporteAsunto(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-xs"
+                />
+                <textarea
+                  rows={4}
+                  required
+                  placeholder="Describe tu duda o inconveniente..."
+                  value={soporteMensaje}
+                  onChange={(e) => setSoporteMensaje(e.target.value)}
+                  className="w-full p-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={soporteEnviando}
+                  className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {soporteEnviando ? "Enviando..." : "Enviar Ticket de Soporte"}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}

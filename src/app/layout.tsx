@@ -1,72 +1,108 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import Providers from "./providers";
+import PwaInstallBanner from "@/components/layout/PwaInstallBanner";
 
-const inter = Inter({
+const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-inter",
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-plus-jakarta",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-jetbrains-mono",
   display: "swap",
 });
 
 export const viewport: Viewport = {
-  themeColor: "#c9242b",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#2563EB" },
+    { media: "(prefers-color-scheme: dark)", color: "#090D16" },
+  ],
   width: "device-width",
   initialScale: 1,
 };
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://zentra.app";
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://www.somostecnosmart.com"),
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "TecnoSmart VZL | Tu seguridad es nuestra prioridad",
-    template: "%s | TecnoSmart VZL",
+    default: "Zentra | El centro de operaciones de tu negocio",
+    template: "%s | Zentra",
   },
   description:
-    "Instalaciones de seguridad realizadas por técnicos certificados, limpias y según normas internacionales, por una empresa familiar en la que puedes confiar. Videovigilancia CCTV/IP, Starlink, domótica, redes y automatizaciones en Venezuela.",
+    "ERP SaaS línea blanca para PyMEs: control de inventario, punto de venta rápido (POS), tasa BCV en vivo, cuentas por cobrar y pagar, y reportes financieros con tu propia marca.",
   keywords: [
-    "cámaras de seguridad", "CCTV", "Starlink", "internet satelital", "redes", "domótica",
-    "Hikvision", "Ezviz", "Tapo", "HiLook", "Tinaquillo", "Cojedes", "Valencia", "Caracas", "Venezuela", "tecnología"
+    "ERP SaaS",
+    "sistema administrativo",
+    "punto de venta",
+    "POS",
+    "inventario PyMEs",
+    "tasa BCV",
+    "facturación",
+    "ferreterías",
+    "abastos",
+    "distribuidoras",
+    "Zentra",
   ],
   openGraph: {
-    title: "TecnoSmart VZL | Tu seguridad es nuestra prioridad",
-    description: "Instalaciones de seguridad y soluciones tecnológicas en Venezuela realizadas por técnicos certificados.",
-    url: "https://www.somostecnosmart.com",
-    siteName: "TecnoSmart VZL",
+    title: "Zentra | El centro de operaciones de tu negocio",
+    description:
+      "Control total de inventario, ventas, POS, tasa BCV en vivo y finanzas para PyMEs en un solo lugar.",
+    url: SITE_URL,
+    siteName: "Zentra",
     type: "website",
     locale: "es_VE",
-    images: [{ url: "/brands/isologo/isologo-rojo.png", width: 1080, height: 762, alt: "TecnoSmart VZL" }],
+    images: [
+      {
+        url: "/og-zentra.png",
+        width: 1200,
+        height: 630,
+        alt: "Zentra — El centro de operaciones de tu negocio",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "TecnoSmart VZL | Tu seguridad es nuestra prioridad",
-    description: "Instalaciones de seguridad y soluciones tecnológicas en Venezuela realizadas por técnicos certificados.",
-    images: ["/brands/isologo/isologo-rojo.png"],
+    title: "Zentra | El centro de operaciones de tu negocio",
+    description:
+      "Control total de inventario, ventas, POS, tasa BCV en vivo y finanzas para PyMEs.",
+    images: ["/og-zentra.png"],
   },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
-      { url: "/brands/isotipo/isotipo-rojo.png", type: "image/png", sizes: "1080x1080" },
       { url: "/icon.png", type: "image/png", sizes: "512x512" },
     ],
-    apple: [
-      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-    ],
-    shortcut: "/brands/isotipo/isotipo-rojo.png",
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+    shortcut: "/favicon.ico",
   },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
-    title: "TecnoSmart",
+    title: "Zentra",
     statusBarStyle: "black-translucent",
   },
-  robots: { index: true, follow: true }
+  robots: { index: true, follow: true },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={`${inter.variable} scroll-smooth`} suppressHydrationWarning>
+    <html
+      lang="es"
+      className={`${plusJakarta.variable} ${jetbrainsMono.variable} scroll-smooth`}
+      suppressHydrationWarning
+    >
       <body className="font-sans antialiased" suppressHydrationWarning>
-        <Providers>{children}</Providers>
+        <Providers>
+          {children}
+          <PwaInstallBanner />
+        </Providers>
       </body>
     </html>
   );

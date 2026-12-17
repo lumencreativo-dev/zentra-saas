@@ -33,7 +33,7 @@ export default function EquipoPage() {
           <div className="space-y-2">
             <h2 className="text-xl font-black text-[var(--ts-text-primary)]">Acceso Restringido</h2>
             <p className="text-xs text-[var(--ts-text-muted)] leading-relaxed">
-              El módulo de <span className="font-bold text-[var(--ts-text-primary)]">Gestión de Personal & Roles</span> está reservado exclusivamente para la Gerencia y Super Administradores de TecnoSmart VZL.
+              El módulo de <span className="font-bold text-[var(--zentra-text-primary)]">Gestión de Personal & Roles</span> está reservado exclusivamente para la Gerencia y Super Administradores de la empresa.
             </p>
             <p className="text-[11px] text-[var(--ts-text-muted)]">
               Tu rol actual es: <span className="font-bold text-[var(--ts-red)]">{usuario?.roles?.nombre || usuario?.rol_id}</span>.

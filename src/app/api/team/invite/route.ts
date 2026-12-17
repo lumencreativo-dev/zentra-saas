@@ -4,20 +4,57 @@ import { sendTeamInviteEmail } from "@/lib/email";
 
 export const dynamic = "force-dynamic";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-const supabase = createClient(supabaseUrl, supabaseKey);
+const PLAN_LIMITS: Record<string, number> = {
+  basico: 3,
+  pyme_pro: 10,
+  corporativo: 999,
+};
 
 export async function POST(req: NextRequest) {
   try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabaseKey) {
+      return NextResponse.json(
+        { ok: false, error: "Supabase no está configurado." },
+        { status: 503 }
+      );
+    }
+
+    const supabase = createClient(supabaseUrl, supabaseKey);
     const body = await req.json();
-    const { email, token, rolId, inviterName, nombre } = body;
+    const { email, token, rolId, inviterName, nombre, empresaId } = body;
 
     if (!email || !token) {
       return NextResponse.json(
         { ok: false, error: "El email y el token de invitación son obligatorios." },
         { status: 400 }
       );
+    }
+
+    // 0. Validar límite de usuarios según el plan de la empresa
+    if (empresaId) {
+      const [{ data: emp }, { count }] = await Promise.all([
+        supabase.from("empresas").select("plan").eq("id", empresaId).maybeSingle(),
+        supabase
+          .from("perfiles")
+          .select("id", { count: "exact", head: true })
+          .eq("empresa_id", empresaId)
+          .eq("activo", true),
+      ]);
+
+      const plan = emp?.plan || "basico";
+      const limite = PLAN_LIMITS[plan] ?? 3;
+      if ((count ?? 0) >= limite) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `Has alcanzado el límite de ${limite} usuarios del plan ${plan}. Actualiza tu plan para agregar más miembros.`,
+          },
+          { status: 403 }
+        );
+      }
     }
 
     // 1. Obtener detalles del rol asignado para enriquecer el email
@@ -28,7 +65,7 @@ export async function POST(req: NextRequest) {
         .from("roles")
         .select("id, nombre, descripcion, color")
         .eq("id", rolId)
-        .single();
+        .maybeSingle();
 
       if (rolData) {
         roleInfo = rolData;
@@ -43,7 +80,7 @@ export async function POST(req: NextRequest) {
       token,
       recipientName: nombre || undefined,
       roleInfo,
-      inviterName: inviterName || "Administración TecnoSmart",
+      inviterName: inviterName || "Administración Zentra",
     });
 
     if (!result.success) {
@@ -61,9 +98,6 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : "Error interno al procesar invitación.";
     console.error("Error en /api/team/invite:", err);
-    return NextResponse.json(
-      { ok: false, error: errorMsg },
-      { status: 500 }
-    );
+    return NextResponse.json({ ok: false, error: errorMsg }, { status: 500 });
   }
 }

@@ -1,8 +1,8 @@
 import React from "react";
 import { Document, Page, Text, View, StyleSheet, Image as PDFImage, Font, pdf } from "@react-pdf/renderer";
 import { formatUSD, formatFecha } from "@/lib/utils";
-import { ISOLOGO_ROJO_B64 } from "@/lib/assets/isologo-rojo-b64"; // Isologo rojo para la factura
 import type { ModoCotizacion } from "@/lib/types";
+import type { EmpresaInfo } from "@/hooks/useEmpresa";
 
 const S = StyleSheet.create({
   page: { padding: 40, fontFamily: "Helvetica", backgroundColor: "#ffffff" },
@@ -20,7 +20,7 @@ const S = StyleSheet.create({
   headerRight: { width: "40%", textAlign: "right" },
   formaLibre: { fontSize: 10, color: "#6e6e6e", fontWeight: 400 },
   numControlLabel: { fontSize: 10, color: "#6e6e6e", fontWeight: 400 },
-  numControlVal: { fontSize: 12, fontWeight: 700, color: "#c9242b" },
+  numControlVal: { fontSize: 12, fontWeight: 700, color: "#2563EB" },
   
   // Bloque Cliente y Serie
   clienteSection: { flexDirection: "row", justifyContent: "space-between", marginBottom: 20 },
@@ -57,7 +57,7 @@ const S = StyleSheet.create({
   
   // Footer
   footer: { position: "absolute", bottom: 40, left: 40, right: 40, textAlign: "center" },
-  footerText: { fontSize: 8, color: "#c9242b", fontWeight: 700 }
+  footerText: { fontSize: 8, color: "#2563EB", fontWeight: 700 }
 });
 
 const formatBs = (num: number) => {
@@ -95,6 +95,7 @@ export interface FacturaFiscalProps {
   retencionIslrUsd?: number;
   totalNetoBs?: number;
   totalNetoUsd?: number;
+  empresa?: Partial<EmpresaInfo>;
 }
 
 export const FacturaFiscalDocument = ({
@@ -128,7 +129,13 @@ export const FacturaFiscalDocument = ({
   retencionIslrUsd = 0,
   totalNetoBs,
   totalNetoUsd,
+  empresa,
 }: FacturaFiscalProps) => {
+  const empNombre = empresa?.nombre || "Zentra ERP";
+  const empRif = empresa?.rif || "—";
+  const empDir = empresa?.direccion || "";
+  const empTelEmail = [empresa?.telefono ? `Tel: ${empresa.telefono}` : "", empresa?.email || ""].filter(Boolean).join("  ·  ");
+  const empColor = empresa?.color_primario || "#2563eb";
   const esUSD = moneda === "USD";
   const isUsdBCV = modoFactura === "USD_BCV" || (esUSD && Boolean(mostrarNotaBcv));
 
@@ -160,21 +167,22 @@ export const FacturaFiscalDocument = ({
         {/* ── HEADER ── */}
         <View style={S.header}>
           <View style={S.headerLeft}>
-            {/* Isologo + info empresa */}
+            {/* Logo + info empresa */}
             <View style={S.headerLogoRow}>
-              <PDFImage src={ISOLOGO_ROJO_B64} style={S.logoImg} />
-              <Text style={S.companyName}>TECNO SMART VZL C.A</Text>
-              <Text style={S.companyRif}>RIF: J-50701960-8</Text>
+              {(empresa?.logo_documentos_url || empresa?.logo_url) ? (
+                <PDFImage src={(empresa.logo_documentos_url || empresa.logo_url)!} style={S.logoImg} />
+              ) : null}
+              <Text style={S.companyName}>{empNombre.toUpperCase()}</Text>
+              <Text style={S.companyRif}>RIF: {empRif}</Text>
             </View>
             {/* Dirección debajo del logo */}
-            <Text style={S.companyData}>Av. Bolívar C/C c. Páez, Edif. Sta. Eduviges II, local-02</Text>
-            <Text style={S.companyData}>Tinaquillo, Edo. Cojedes</Text>
-            <Text style={S.companyData}>Tel: 0412-2789273  ·  tecnosmartvzla@gmail.com</Text>
+            {empDir ? <Text style={S.companyData}>{empDir}</Text> : null}
+            {empTelEmail ? <Text style={S.companyData}>{empTelEmail}</Text> : null}
           </View>
           <View style={S.headerRight}>
             <Text style={S.formaLibre}>FORMA LIBRE</Text>
             <Text style={S.numControlLabel}>NUMERO DE CONTROL</Text>
-            <Text style={S.numControlVal}>{numeroControl}</Text>
+            <Text style={[S.numControlVal, { color: empColor }]}>{numeroControl}</Text>
           </View>
         </View>
 

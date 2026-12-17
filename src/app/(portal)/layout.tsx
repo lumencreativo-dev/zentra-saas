@@ -6,17 +6,17 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
-    default: "Portal Interno | TecnoSmart",
-    template: "%s · TecnoSmart ERP",
+    default: "Panel de Control | Zentra ERP",
+    template: "%s · Zentra ERP",
   },
-  description: "Sistema integral de gestión comercial, técnica y operativa de TecnoSmart VZL.",
+  description: "Centro de operaciones SaaS para la gestión comercial, inventario y finanzas de tu negocio.",
   robots: { index: false, follow: false },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
-      { url: "/brands/isotipo/isotipo-rojo.png", type: "image/png" },
+      { url: "/icon.png", type: "image/png" },
     ],
-    apple: [{ url: "/apple-touch-icon.png" }],
+    apple: [{ url: "/apple-icon.png" }],
   },
 };
 

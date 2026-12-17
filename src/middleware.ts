@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// middleware.ts — Enrutamiento inteligente por subdominio y protección de rutas
+// middleware.ts — Enrutamiento inteligente y protección de rutas Zentra
 // ─────────────────────────────────────────────────────────────
 import { NextRequest, NextResponse } from "next/server";
 
@@ -14,20 +14,16 @@ const PROTECTED_PREFIXES = [
   "/inventario",
   "/servicios",
   "/importar",
-  "/suscripciones",
+  "/proveedores",
+  "/kardex",
+  "/almacenes",
+  "/reportes",
   "/menu",
+  "/mi-suscripcion",
   "/novedades",
   "/equipo",
   "/perfil",
-  "/ordenes",
-  "/cuadrillas",
-  "/actas",
-  "/agenda",
-  "/materiales",
-  "/herramientas",
   "/finanzas",
-  "/soporte",
-  "/marketing",
 ];
 
 export function middleware(req: NextRequest) {
@@ -35,9 +31,16 @@ export function middleware(req: NextRequest) {
   const session = req.cookies.get("ts_session");
   const host = (req.headers.get("host") || "").toLowerCase();
 
-  // Detección de subdominios (soporta producción y localhost)
   const isApp = host.startsWith("app.") || host.startsWith("app.localhost");
-  const isTec = host.startsWith("tec.") || host.startsWith("tec.localhost");
+  const isAdminHost = host.startsWith("admin.") || host.startsWith("admin.localhost");
+
+  // Subdominio exclusivo del Dueño SaaS (admin.localhost:8000)
+  if (isAdminHost) {
+    if (pathname === "/") {
+      return NextResponse.rewrite(new URL("/admin", req.url));
+    }
+    return NextResponse.next();
+  }
 
   // Redirigir URLs heredadas /cotizador/* a la versión limpia
   if (pathname === "/cotizador" || pathname === "/cotizador/dashboard") {
@@ -48,42 +51,23 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL(cleanPath, req.url));
   }
 
-  // ── 1. COMPORTAMIENTO EN LA RAÍZ "/" SEGÚN SUBDOMINIO ──
+  // En raíz "/" según subdominio
   if (pathname === "/") {
-    if (isTec) {
-      // Subdominio de Técnicos (tec.somostecnosmart.com o tec.localhost:3000)
-      if (!session) {
-        return NextResponse.redirect(new URL("/login", req.url));
-      }
-      return NextResponse.redirect(new URL("/ordenes", req.url));
-    }
-
     if (isApp) {
-      // Subdominio del ERP (app.somostecnosmart.com o app.localhost:3000)
       if (!session) {
         return NextResponse.redirect(new URL("/login", req.url));
       }
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
-
-    // Dominio raíz (somostecnosmart.com o localhost:3000): muestra la Landing Page pública
     return NextResponse.next();
   }
 
-  // ── 2. SI YA TIENE SESIÓN Y ENTRA A /login ──
+  // Si ya tiene sesión y entra a /login
   if (session && pathname === "/login") {
-    if (isTec) {
-      return NextResponse.redirect(new URL("/ordenes", req.url));
-    }
     return NextResponse.redirect(new URL("/dashboard", req.url));
   }
 
-  // ── 3. REDIRECCIÓN EN EL SUBDOMINIO DE TÉCNICOS ──
-  if (isTec && pathname === "/dashboard") {
-    return NextResponse.redirect(new URL("/ordenes", req.url));
-  }
-
-  // ── 4. PROTECCIÓN DE RUTAS PRIVADAS ──
+  // Protección de rutas privadas
   const isProtected = PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(prefix + "/")
   );
@@ -116,22 +100,14 @@ export const config = {
     "/clientes",
     "/inventario/:path*",
     "/inventario",
-    "/materiales/:path*",
-    "/materiales",
-    "/cuadrillas/:path*",
-    "/cuadrillas",
-    "/ordenes/:path*",
-    "/ordenes",
-    "/agenda/:path*",
-    "/agenda",
-    "/actas/:path*",
-    "/actas",
     "/servicios/:path*",
     "/servicios",
     "/importar/:path*",
     "/importar",
-    "/suscripciones/:path*",
-    "/suscripciones",
+    "/proveedores/:path*",
+    "/proveedores",
+    "/kardex/:path*",
+    "/kardex",
     "/menu/:path*",
     "/menu",
     "/novedades/:path*",
@@ -142,8 +118,6 @@ export const config = {
     "/perfil",
     "/finanzas/:path*",
     "/finanzas",
-    "/soporte/:path*",
-    "/soporte",
     "/marketing/:path*",
     "/marketing",
   ],

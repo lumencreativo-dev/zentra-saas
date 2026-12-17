@@ -8,8 +8,9 @@ import {
   TrendingUp, DollarSign, FileSpreadsheet, ShieldAlert, X, Activity, Mail, ChevronRight
 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
-import { GRUPOS_PERMISOS, tienePermiso, tieneAccesoModulo, alternarModuloCompleto } from "@/lib/permissions";
+import { GRUPOS_PERMISOS, ROLES_PREDETERMINADOS as ROLES_ZENTRA, tienePermiso, tieneAccesoModulo, alternarModuloCompleto } from "@/lib/permissions";
 import { useUsuario } from "@/hooks/useUsuario";
+import { isDemoMode, DEMO_EQUIPO } from "@/lib/demoData";
 
 interface Rol {
   id: string;
@@ -46,23 +47,7 @@ interface Invitacion {
   roles?: Rol;
 }
 
-const ROL_TECNICO_ALIADO: Rol = {
-  id: "tecnico_aliado",
-  nombre: "Técnico Aliado B2B",
-  descripcion: "Instalador independiente aliado. Acceso a catálogo con precios técnicos mayoristas, calculadora CCTV y programa de referidos.",
-  color: "#06b6d4",
-  es_sistema: true,
-  permisos: ["inventario.ver", "proyectos.ver_propias", "soporte.tickets", "soporte.wiki"],
-};
-
-const ROLES_PREDETERMINADOS: Rol[] = [
-  { id: "admin", nombre: "Super Admin", descripcion: "Acceso total sin restricciones", color: "#c9242b", es_sistema: true, permisos: ["*"] },
-  { id: "gerente", nombre: "Gerente Operativo", descripcion: "Obras, cuadrillas y catálogo", color: "#d97706", es_sistema: true, permisos: ["proyectos.crear_ordenes", "proyectos.asignar_cuadrillas", "ventas.cotizar", "inventario.ver"] },
-  { id: "administrador", nombre: "Administración & Finanzas", descripcion: "Facturación, cajas y cobranzas", color: "#2563eb", es_sistema: true, permisos: ["ventas.facturar", "ventas.ver_global", "finanzas.dashboard", "finanzas.cajas", "finanzas.cxc", "finanzas.cxp"] },
-  { id: "vendedor", nombre: "Asesor Comercial", descripcion: "Cotizaciones, CRM y clientes", color: "#059669", es_sistema: true, permisos: ["ventas.cotizar", "ventas.crm", "ventas.clientes", "inventario.ver"] },
-  { id: "tecnico", nombre: "Técnico Líder / Cuadrilla", descripcion: "Órdenes, materiales y actas en campo", color: "#9333ea", es_sistema: true, permisos: ["proyectos.ver_propias", "proyectos.materiales", "proyectos.actas"] },
-  ROL_TECNICO_ALIADO,
-];
+const ROLES_PREDETERMINADOS: Rol[] = ROLES_ZENTRA;
 
 export default function EquipoManager() {
   const { usuario: usuarioActual, loading: cargandoUsuario } = useUsuario();
@@ -128,15 +113,23 @@ export default function EquipoManager() {
   const esAdminActual = usuarioActual?.rol_id === "admin" || (usuarioActual?.roles?.permisos || []).includes("*");
   const permisosUsuarioActivo = usuarioActual?.roles?.permisos || (esAdminActual ? ["*"] : []);
 
-  // Cargar datos desde Supabase
+  // Cargar datos desde Supabase o Demo
   const cargarDatos = async () => {
     setLoading(true);
 
-    const { data: rolesData } = await supabase.from("roles").select("*").order("created_at", { ascending: true });
-    let todosRoles = rolesData && rolesData.length > 0 ? rolesData : ROLES_PREDETERMINADOS;
-    if (!todosRoles.some((r: Rol) => r.id === "tecnico_aliado")) {
-      todosRoles = [...todosRoles, ROL_TECNICO_ALIADO];
+    if (isDemoMode()) {
+      setRoles(ROLES_PREDETERMINADOS);
+      if (!rolSeleccionado && ROLES_PREDETERMINADOS.length > 0) {
+        setRolSeleccionado(ROLES_PREDETERMINADOS[0]);
+      }
+      setPerfiles(DEMO_EQUIPO as Perfil[]);
+      setInvitaciones([]);
+      setLoading(false);
+      return;
     }
+
+    const { data: rolesData } = await supabase.from("roles").select("*").order("created_at", { ascending: true });
+    const todosRoles = rolesData && rolesData.length > 0 ? rolesData : ROLES_PREDETERMINADOS;
     setRoles(todosRoles);
     if (!rolSeleccionado && todosRoles.length > 0) {
       setRolSeleccionado(todosRoles[0]);
@@ -210,7 +203,7 @@ export default function EquipoManager() {
             nombre: invitarNombre.trim() || undefined,
             token,
             rolId: invitarRolId,
-            inviterName: usuarioActual?.nombre || "Administración TecnoSmart",
+            inviterName: usuarioActual?.nombre || "Administración Zentra ERP",
           }),
         });
 
@@ -225,7 +218,7 @@ export default function EquipoManager() {
         if (res.ok && data.ok) {
           setEmailEnviadoStatus({
             ok: true,
-            msg: `Correo con enlace mágico enviado a ${emailLimpio} desde soporte@somostecnosmart.com`,
+            msg: `Correo con enlace de activación enviado a ${emailLimpio}`,
           });
         } else {
           setEmailEnviadoStatus({
@@ -254,7 +247,7 @@ export default function EquipoManager() {
           email: inv.email,
           token: inv.token,
           rolId: inv.rol_id,
-          inviterName: usuarioActual?.nombre || "Administración TecnoSmart",
+          inviterName: usuarioActual?.nombre || "Administración Zentra ERP",
         }),
       });
 
@@ -267,7 +260,7 @@ export default function EquipoManager() {
       }
 
       if (res.ok && data.ok) {
-        alert(`¡Correo con enlace mágico reenviado con éxito a "${inv.email}" desde soporte@somostecnosmart.com!`);
+        alert(`¡Correo con enlace de activación reenviado con éxito a "${inv.email}"!`);
       } else {
         alert(`Aviso de envío: ${data.error || "No se pudo entregar el correo."}\n\nPuedes copiar el enlace y enviárselo directamente por WhatsApp.`);
       }
@@ -716,61 +709,6 @@ export default function EquipoManager() {
       ══════════════════════════════════════════════ */}
       {tab === "miembros" && (
         <div className="space-y-6">
-          {/* Banner Programa Técnicos Aliados B2B */}
-          <div className="bg-gradient-to-r from-cyan-500/10 via-cyan-500/5 to-transparent border border-cyan-500/20 rounded-2xl p-5 shadow-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30">
-                    Programa B2B Exclusivo
-                  </span>
-                  <span className="text-xs font-mono font-bold text-[var(--ts-text-muted)]">tec.somostecnosmart.com</span>
-                </div>
-                <h3 className="text-sm font-black text-[var(--ts-text-primary)]">
-                  Red de Técnicos & Instaladores Aliados
-                </h3>
-                <p className="text-xs text-[var(--ts-text-muted)] max-w-2xl">
-                  Invita a instaladores independientes con el rol <strong>"Técnico Aliado B2B"</strong> para otorgarles acceso a la app móvil técnica, catálogo con precios técnicos mayoristas y herramientas de cálculo de campo.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setInvitacionGenerada(null);
-                  setEmailEnviadoStatus(null);
-                  setInvitarNombre("");
-                  setInvitarEmail("");
-                  setInvitarRolId("tecnico_aliado");
-                  setModalInvitar(true);
-                }}
-                className="flex items-center gap-1.5 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors shrink-0 self-start sm:self-auto"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Invitar Técnico Aliado</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-cyan-500/15">
-              <div className="p-2.5 rounded-xl bg-[var(--ts-surface)] border border-[var(--ts-border)]">
-                <p className="text-[10px] font-black uppercase tracking-wider text-cyan-600">1. Precios Técnicos</p>
-                <p className="text-[11px] text-[var(--ts-text-muted)] mt-0.5">Tarifa preferencial mayorista en equipos CCTV y fibra.</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[var(--ts-surface)] border border-[var(--ts-border)]">
-                <p className="text-[10px] font-black uppercase tracking-wider text-cyan-600">2. Cálculos de Campo</p>
-                <p className="text-[11px] text-[var(--ts-text-muted)] mt-0.5">Calculadora de caídas de tensión 12V y ancho de banda.</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[var(--ts-surface)] border border-[var(--ts-border)]">
-                <p className="text-[10px] font-black uppercase tracking-wider text-cyan-600">3. Comisiones Referidos</p>
-                <p className="text-[11px] text-[var(--ts-text-muted)] mt-0.5">Ganan comisión por derivar proyectos a nuestras cuadrillas.</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[var(--ts-surface)] border border-[var(--ts-border)]">
-                <p className="text-[10px] font-black uppercase tracking-wider text-cyan-600">4. Soporte Nivel 2</p>
-                <p className="text-[11px] text-[var(--ts-text-muted)] mt-0.5">Respaldo directo de nuestros ingenieros para grandes obras.</p>
-              </div>
-            </div>
-          </div>
-
           {/* Tarjeta de Lista de Miembros */}
           <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl shadow-xs overflow-hidden">
             <div className="p-4 border-b border-[var(--ts-border)] flex items-center justify-between">
@@ -955,7 +893,7 @@ export default function EquipoManager() {
                           onClick={() => handleReenviarInvitacionEmail(inv)}
                           disabled={reenviandoEmailId === inv.id}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[var(--ts-surface)] hover:bg-[var(--ts-border)] text-[var(--ts-text-primary)] border border-[var(--ts-border)] transition-all active:scale-95 disabled:opacity-50"
-                          title="Reenviar correo de invitación oficial al empleado desde soporte@somostecnosmart.com"
+                          title="Reenviar correo de invitación oficial al empleado"
                         >
                           {reenviandoEmailId === inv.id ? (
                             <RefreshCw className="w-3.5 h-3.5 animate-spin text-[var(--ts-red)]" />
@@ -1218,7 +1156,7 @@ export default function EquipoManager() {
                     required
                     value={invitarEmail}
                     onChange={(e) => setInvitarEmail(e.target.value)}
-                    placeholder="ejemplo@tecnosmartvzl.com"
+                    placeholder="ejemplo@empresa.com"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--ts-border)] bg-[var(--ts-surface-2)] text-xs text-[var(--ts-text-primary)] focus:outline-none focus:border-[var(--ts-red)]"
                   />
                 </div>
@@ -1376,7 +1314,7 @@ export default function EquipoManager() {
           <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
             <h3 className="text-base font-bold text-[var(--ts-text-primary)] mb-1">Editar Perfil del Empleado</h3>
             <p className="text-xs text-[var(--ts-text-muted)] mb-5">
-              Modifica los datos del empleado como Administrador de TecnoSmart.
+              Modifica los datos del empleado como Administrador de Zentra ERP.
             </p>
 
             <form onSubmit={handleGuardarEdicionMiembro} className="space-y-4">
@@ -1559,6 +1497,42 @@ export default function EquipoManager() {
                   <span className="text-[9px] text-[var(--ts-text-muted)]">En Ventas USD</span>
                 </div>
               </div>
+
+              {/* Historial de Caja / POS del empleado */}
+              {(() => {
+                let logs: any[] = [];
+                if (typeof window !== "undefined") {
+                  try {
+                    const raw = localStorage.getItem("zentra_pos_cajas_log");
+                    if (raw) {
+                      const all = JSON.parse(raw);
+                      logs = all.filter((l: any) =>
+                        l.cajero_id === miembroSeleccionado.id ||
+                        (l.cajero_nombre && miembroSeleccionado.nombre && l.cajero_nombre.toLowerCase() === miembroSeleccionado.nombre.toLowerCase())
+                      ).slice(0, 6);
+                    }
+                  } catch {}
+                }
+                if (logs.length === 0) return null;
+                return (
+                  <div className="bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl p-3 space-y-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
+                      Actividad Reciente en Caja / POS ({logs.length})
+                    </p>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {logs.map((l: any, idx: number) => (
+                        <div key={idx} className="flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)]">
+                          <div>
+                            <span className="font-bold text-[var(--ts-text-primary)]">{l.caja_nombre || "Caja 1"}</span>
+                            <span className="text-[var(--ts-text-muted)] ml-2">{l.numero_factura} · {l.metodo_pago}</span>
+                          </div>
+                          <span className="font-mono font-bold text-emerald-400">${Number(l.total_usd || 0).toFixed(2)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* SECCIÓN 2: HERRAMIENTAS EXCLUSIVAS DE SUPER ADMIN */}

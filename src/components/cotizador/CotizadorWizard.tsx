@@ -240,7 +240,7 @@ export default function CotizadorWizard() {
           } else if (esAprobada) {
             setBloqueadaPorEstado(true);
             setMotivoBloqueo(
-              "Esta cotización ya fue aprobada y/o tiene una Orden de Trabajo vinculada. Para no alterar cuadrillas y materiales en curso, te recomendamos generar una Nueva Versión (Rev)."
+              "Esta cotización ya fue aprobada. Para mantener el historial comercial intacto, te recomendamos generar una Nueva Versión (Rev)."
             );
           } else {
             setBloqueadaPorEstado(false);

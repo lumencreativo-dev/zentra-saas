@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // src/lib/email/templates/clientWelcome.ts
-// Plantilla de Bienvenida a Clientes Post-Compra TecnoSmart Vzl
+// Plantilla de Bienvenida a Clientes Post-Compra Zentra ERP
 // ─────────────────────────────────────────────────────────────
 
 import { BRAND } from "../config";
@@ -21,7 +21,7 @@ export function renderClientWelcomeEmail({ clientName, orderSummary }: ClientWel
       <tr>
         <td align="center" style="padding-bottom: 8px;">
           <h1 class="title" style="margin:0; font-family:'Inter','Roboto',Arial,sans-serif; font-size:28px; line-height:34px; font-weight:800; color:${BRAND.colors.black}; letter-spacing:-0.5px;">
-            ¡Gracias por tu compra en <span style="color:${BRAND.colors.red};">TecnoSmart</span>!
+            ¡Gracias por tu compra en <span style="color:${BRAND.colors.red};">${BRAND.name}</span>!
           </h1>
         </td>
       </tr>
@@ -39,7 +39,7 @@ export function renderClientWelcomeEmail({ clientName, orderSummary }: ClientWel
       Estimado(a) <strong>${clientName}</strong>,
     </p>
     <p style="margin:0 0 16px 0; font-family:'Inter','Roboto',Arial,sans-serif; font-size:15px; line-height:24px; color:${BRAND.colors.black};">
-      Queremos agradecerte por confiar en <strong>TecnoSmart Vzl</strong> para tus soluciones tecnológicas. Hemos registrado tus datos exitosamente en nuestra plataforma para respaldar tu garantía y brindarte soporte prioritario continuo.
+      Queremos agradecerte por confiar en <strong>${BRAND.name}</strong> para tus soluciones y compras. Hemos registrado tus datos exitosamente en nuestra plataforma para respaldar tu garantía y brindarte soporte prioritario continuo.
     </p>
 
     ${orderSummary ? `
@@ -124,8 +124,8 @@ export function renderClientWelcomeEmail({ clientName, orderSummary }: ClientWel
   `;
 
   return renderBaseLayout({
-    title: `¡Bienvenido a TecnoSmart Vzl! Gracias por tu compra`,
-    preheader: `Hola ${clientName}, confirmamos el registro de tu compra en TecnoSmart Vzl. Estamos para servirte.`,
+    title: `¡Bienvenido a ${BRAND.name}! Gracias por tu compra`,
+    preheader: `Hola ${clientName}, confirmamos el registro de tu compra en ${BRAND.name}. Estamos para servirte.`,
     bodyContent,
   });
 }

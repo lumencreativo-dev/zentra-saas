@@ -1,858 +1,721 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  FileEdit, Receipt, History, Kanban, Users,
-  Package, UploadCloud, Sparkles, Settings,
-  LogOut, ChevronRight, BarChart2, LayoutDashboard, Repeat,
-  Wrench, HardHat, Boxes, Calendar, ClipboardCheck, Globe, Shield,
-  Building2, Percent, CheckCircle2, Save, RefreshCw, Key,
-  Mail, Cloud, ShieldCheck, Database, Layers, ArrowRight,
-  LifeBuoy, Megaphone, Wallet, Search, ExternalLink, Sliders, BookOpen,
-  DollarSign, Truck, Download, Upload, Smartphone, Check, HelpCircle
+  Building2,
+  Upload,
+  Palette,
+  Save,
+  CheckCircle2,
+  CreditCard,
+  Calendar,
+  LayoutDashboard,
+  FileEdit,
+  Receipt,
+  History,
+  Users,
+  Package,
+  Truck,
+  ArrowUpDown,
+  Wallet,
+  UserCheck,
+  ShieldCheck,
+  MonitorCheck,
+  FileText,
+  Download,
+  RotateCcw,
+  Plus,
+  Trash2,
 } from "lucide-react";
-
-import { useUsuario } from "@/hooks/useUsuario";
-import { tienePermiso } from "@/lib/permissions";
+import { useEmpresa, EMPRESA_DEFAULT } from "@/hooks/useEmpresa";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase/client";
 import ProtectedView from "@/components/cotizador/ProtectedView";
+import { normalizarTelefono, normalizarDocumentoFiscal } from "@/lib/formatters";
 
-// ── Catálogo de Todos los Módulos Reestructurados ──────────────
-const CATALOGO_MODULOS = [
-  {
-    categoria: "Panel Principal",
-    color: "border-red-500/30 bg-red-500/5",
-    items: [
-      { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard General", desc: "KPIs, facturación y operaciones del día" },
-    ],
-  },
-  {
-    categoria: "Comercial & Ventas",
-    color: "border-blue-500/30 bg-blue-500/5",
-    permiso: "ventas.cotizar",
-    items: [
-      { href: "/crm",                icon: FileEdit, label: "Cotizaciones & CRM", desc: "Wizard de presupuestos multidivisa y pipeline Kanban" },
-      { href: "/facturacion",        icon: Receipt,  label: "Ventas & Facturación", desc: "Emisión de facturas fiscales y notas de entrega" },
-      { href: "/historial-facturas", icon: History,  label: "Historial de Facturas", desc: "Libro de ventas, cobros y retenciones" },
-      { href: "/clientes",          icon: Users,    label: "Directorio de Clientes", desc: "Ficha 360°, RIFs y clientes frecuentes" },
-      { href: "/suscripciones",     icon: Globe,    label: "Suscripciones (MRR)", desc: "Flota Starlink, streaming y contratos recurrentes" },
-    ],
-  },
-  {
-    categoria: "Operaciones & Obras",
-    color: "border-amber-500/30 bg-amber-500/5",
-    permiso: "proyectos.ver_propias",
-    items: [
-      { href: "/ordenes",      icon: Wrench,         label: "Órdenes de Trabajo", desc: "Misiones técnicas y asignaciones en campo" },
-      { href: "/agenda",       icon: Calendar,       label: "Calendario de Obras", desc: "Cronograma de visitas e instalaciones" },
-      { href: "/cuadrillas",   icon: HardHat,        label: "Cuadrillas & Técnicos", desc: "Líderes de obra y ayudantes de cuadrilla" },
-      { href: "/materiales",   icon: Boxes,          label: "Requisición Materiales", desc: "Salidas de insumos y cable de almacén" },
-      { href: "/actas",        icon: ClipboardCheck, label: "Actas de Entrega", desc: "Conformidad, fotos de obra y firma digital" },
-      { href: "/herramientas", icon: Wrench,         label: "Cálculos CCTV & Campo", desc: "Calculadora de ancho de banda y voltajes" },
-    ],
-  },
-  {
-    categoria: "Almacén & Catálogo",
-    color: "border-purple-500/30 bg-purple-500/5",
-    permiso: "inventario.ver",
-    items: [
-      { href: "/inventario", icon: Package,     label: "Inventario de Equipos", desc: "Stock, costos de compra, precios y márgenes" },
-      { href: "/servicios",  icon: Wrench,      label: "Servicios & Mano de Obra", desc: "Tarifario oficial de instalación y fibra" },
-      { href: "/importar",   icon: UploadCloud, label: "Carga Masiva (CSV)", desc: "Actualización de listas de precios mayoristas" },
-    ],
-  },
-  {
-    categoria: "Finanzas & Tesorería",
-    color: "border-emerald-500/30 bg-emerald-500/5",
-    permiso: "finanzas.dashboard",
-    items: [
-      { href: "/finanzas?tab=cuentas", icon: Wallet, label: "Cuentas, Cajas & Bancos", desc: "Flujo de caja Zelle, Efectivo USD, Pago Móvil y Bancos" },
-      { href: "/finanzas?tab=resumen", icon: BarChart2, label: "Dashboard Financiero & BCV", desc: "Tasas oficiales, márgenes y rentabilidad neta" },
-      { href: "/finanzas?tab=cxc", icon: History, label: "Cuentas por Cobrar (CxC)", desc: "Control de facturas a crédito y abonos parciales" },
-      { href: "/finanzas?tab=cxp", icon: Receipt, label: "Cuentas por Pagar (CxP)", desc: "Honorarios de cuadrillas y compras a proveedores" },
-    ],
-  },
-  {
-    categoria: "Soporte & Postventa",
-    color: "border-cyan-500/30 bg-cyan-500/5",
-    permiso: "soporte.tickets",
-    items: [
-      { href: "/soporte?tab=tickets", icon: LifeBuoy, label: "Mesa de Ayuda (Tickets)", desc: "Recepción de incidencias técnicas y fallas con SLA" },
-      { href: "/soporte?tab=garantias", icon: ShieldCheck, label: "Garantías & Seriales (1a)", desc: "Trazabilidad de números de serie y garantías (1 año CCTV)" },
-      { href: "/soporte?tab=wiki", icon: BookOpen, label: "Base de Conocimiento", desc: "Manuales técnicos y diagramas de conexión" },
-    ],
-  },
-  {
-    categoria: "Marketing & Leads Web",
-    color: "border-pink-500/30 bg-pink-500/5",
-    permiso: "marketing.leads",
-    items: [
-      { href: "/marketing?tab=leads", icon: Megaphone, label: "Bandeja de Leads Web", desc: "Prospectos capturados desde somostecnosmart.com" },
-      { href: "/marketing?tab=whatsapp", icon: Smartphone, label: "Enlaces WhatsApp UTM", desc: "Generador de enlaces con atribución publicitaria" },
-      { href: "/marketing?tab=email", icon: Mail, label: "Campañas Email (Resend)", desc: "Recordatorios de mantenimiento y promociones" },
-      { href: "/marketing?tab=funnel", icon: BarChart2, label: "Embudo de Conversión", desc: "Métricas de conversión de prospectos a clientes" },
-    ],
-  },
-  {
-    categoria: "Administración & Sistema",
-    color: "border-gray-500/30 bg-gray-500/5",
-    items: [
-      { href: "/equipo",     icon: Shield,         label: "Mi Equipo & Roles", desc: "Permisos granulares y control de accesos" },
-      { href: "/menu",       icon: Settings,       label: "Ajustes de Empresa", desc: "Parametrización SENIAT, IVA y cotizaciones" },
-      { href: "/perfil",     icon: Users,          label: "Mi Perfil", desc: "Datos de acceso y contraseña" },
-      { href: "/novedades",  icon: Sparkles,       label: "Novedades & Changelog", desc: "Historial de versiones del sistema" },
-    ],
-  },
+const MODULOS_ZENTRA = [
+  { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard General" },
+  { href: "/crm", icon: FileEdit, label: "Cotizaciones & CRM" },
+  { href: "/facturacion", icon: Receipt, label: "Facturación / POS" },
+  { href: "/historial-facturas", icon: History, label: "Historial de Facturas" },
+  { href: "/clientes", icon: Users, label: "Clientes" },
+  { href: "/inventario", icon: Package, label: "Inventario" },
+  { href: "/proveedores", icon: Truck, label: "Proveedores & Compras" },
+  { href: "/kardex", icon: ArrowUpDown, label: "Kardex & Movimientos" },
+  { href: "/finanzas", icon: Wallet, label: "Finanzas & Tesorería" },
+  { href: "/equipo", icon: UserCheck, label: "Equipo & Roles" },
 ];
 
-// ── Jerarquías del Sistema TecnoSmart ─────────────────────────
-const ROLES_JERARQUIA = [
-  { nivel: "L1", nombre: "Super Admin / Dueño", badge: "Acceso Total", color: "bg-red-500/10 text-[var(--ts-red)] border-red-500/20", desc: "Control financiero absoluto, configuración de sistema y borrado." },
-  { nivel: "L2", nombre: "Gerente Operativo", badge: "Operaciones", color: "bg-amber-500/10 text-amber-600 border-amber-500/20", desc: "Gestión de obras, cotizaciones, aprobación de materiales e inventario." },
-  { nivel: "L3", nombre: "Administración & Finanzas", badge: "SENIAT & Caja", color: "bg-blue-500/10 text-blue-600 border-blue-500/20", desc: "Facturación fiscal, cobranzas, cuentas por cobrar y conciliación." },
-  { nivel: "L4", nombre: "Asesor Comercial / Ventas", badge: "Comercial", color: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20", desc: "Cotizaciones, CRM y clientes (costos de adquisición ocultos)." },
-  { nivel: "L5", nombre: "Técnico Líder / Cuadrilla", badge: "Campo", color: "bg-purple-500/10 text-purple-600 border-purple-500/20", desc: "Recepción de órdenes de trabajo, check-in, materiales y actas con firma." },
-  { nivel: "L6", nombre: "Técnico Aliado B2B", badge: "Aliado Mayorista", color: "bg-cyan-500/10 text-cyan-600 border-cyan-500/20", desc: "Instalador independiente aliado. Acceso a tec.somostecnosmart.com con precios técnicos, cálculos CCTV y comisiones de referidos." },
-];
+type SettingsTab = "empresa" | "fiscal" | "pos" | "catalogos" | "respaldo";
 
-export default function MenuPage() {
-  const router = useRouter();
-  const { usuario, loading } = useUsuario();
-  const [profileOpen, setProfileOpen] = useState(false);
-  const profileRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [activeTab, setActiveTab] = useState<"configuracion" | "modulos">("configuracion");
-  const [searchModulos, setSearchModulos] = useState("");
-  const [guardando, setGuardando] = useState(false);
-  const [mensajeGuardado, setMensajeGuardado] = useState(false);
+export default function AjustesEmpresaPage() {
+  const { empresa, refreshEmpresa, updateEmpresaLocal } = useEmpresa();
+  const [activeTab, setActiveTab] = useState<SettingsTab>("empresa");
 
-  // Permisos efectivos
-  const permisosUsuario: string[] = usuario?.roles?.permisos || (usuario?.rol_id === "admin" ? ["*"] : []);
-  const esAdmin = usuario?.rol_id === "admin" || permisosUsuario.includes("*");
+  // Empresa & Marca
+  const [nombre, setNombre] = useState(empresa.nombre);
+  const [eslogan, setEslogan] = useState(empresa.eslogan || "");
+  const [rif, setRif] = useState(empresa.rif);
+  const [telefono, setTelefono] = useState(empresa.telefono);
+  const [email, setEmail] = useState(empresa.email);
+  const [direccion, setDireccion] = useState(empresa.direccion);
+  const [colorPrimario, setColorPrimario] = useState(empresa.color_primario || "#2563eb");
+  const [logoPreview, setLogoPreview] = useState<string | null>(empresa.logo_url);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoDocsPreview, setLogoDocsPreview] = useState<string | null>(empresa.logo_documentos_url || null);
+  const [selloPreview, setSelloPreview] = useState<string | null>(empresa.sello_firma_url || null);
 
-  // Estado de Configuración Exhaustiva del Sistema (Persistido)
-  const [config, setConfig] = useState({
-    // 1. Identidad & Fiscal (Datos oficiales aprobados)
-    razonSocial: "TecnoSmart VZL C.A",
-    rif: "J-50701960-8",
-    telefono: "0412-2789273",
-    emailContacto: "contacto@somostecnosmart.com",
-    emailFinanzas: "contacto@somostecnosmart.com",
-    emailSoporte: "soporte@somostecnosmart.com",
-    direccion: "Av. Principal Tinaquillo, Cojedes / Cobertura Valencia y Carabobo",
+  // Fiscal & Series
+  const [tipoContribuyente, setTipoContribuyente] = useState<"ordinario" | "especial" | "formal">(empresa.tipo_contribuyente || "ordinario");
+  const [ivaPct, setIvaPct] = useState(String(empresa.iva_porcentaje ?? 16));
+  const [igtfPct, setIgtfPct] = useState(String(empresa.igtf_porcentaje ?? 3));
+  const [diasValidez, setDiasValidez] = useState(String(empresa.dias_validez_cotizacion ?? 7));
+  const [serieFactura, setSerieFactura] = useState(empresa.serie_factura || "FAC-");
+  const [corrFactura, setCorrFactura] = useState(String(empresa.correlativo_factura ?? 1));
+  const [serieControl, setSerieControl] = useState(empresa.serie_control || "00-");
+  const [corrControl, setCorrControl] = useState(String(empresa.correlativo_control ?? 1));
+  const [serieCot, setSerieCot] = useState(empresa.serie_cotizacion || "COT-");
+  const [corrCot, setCorrCot] = useState(String(empresa.correlativo_cotizacion ?? 1));
+  const [clausulas, setClausulas] = useState(
+    empresa.cotizacion_clausulas ||
+      "• Garantía sujeta a condiciones del fabricante y factura emitida.\n• Precios sujetos a disponibilidad de inventario al momento de confirmar."
+  );
 
-    // 2. Políticas Comerciales & Cotizador
-    diasValidezCotizacion: 7,
-    descuentoMaximoVentas: 0, // Pendiente por definir por administración
-    alicuotaIva: 16,
-    monedaPrincipal: "USD",
-    tasaMargenPct: 0,
-    notaLegalCotizacion: "Presupuesto sujeto a disponibilidad de stock. Precios expresados en USD pagaderos en bolívares a la tasa oficial BCV del día de la transferencia o pago en divisas.",
+  // POS, Cajas & Tasas
+  const [cajas, setCajas] = useState(
+    empresa.cajas_registradoras || [
+      { id: "caja-1", nombre: "Caja 1 - Principal", almacen: "Almacén Principal", activa: true },
+      { id: "caja-2", nombre: "Caja 2 - Express", almacen: "Almacén Principal", activa: true },
+    ]
+  );
+  const [nuevaCajaNombre, setNuevaCajaNombre] = useState("");
+  const [nuevaCajaAlm, setNuevaCajaAlm] = useState("Almacén Principal");
+  const [supervisorPin, setSupervisorPin] = useState(empresa.supervisor_pin || "1234");
+  const [descuentoMax, setDescuentoMax] = useState(String(empresa.descuento_max_pct ?? 10));
+  const [tasaPreferida, setTasaPreferida] = useState<"bcv" | "euro" | "custom">(empresa.tasa_preferida || "bcv");
+  const [formatoTicket, setFormatoTicket] = useState<"80mm" | "58mm" | "carta">(empresa.formato_ticket || "80mm");
 
-    // 3. Facturación Fiscal SENIAT & Numeración
-    prefijoFactura: "FAC",
-    correlativoFactura: 1,
-    prefijoNotaEntrega: "NE",
-    correlativoNotaEntrega: 1,
-    modoFacturasPdf: "color", // color | monocromatico
-    notaGarantiaDefault: "Garantía de 1 año en cámaras. Soporte personalizado de lunes a viernes en horario de oficina.",
+  // Catálogos & Márgenes
+  const [marcasText, setMarcasText] = useState((empresa.marcas_personalizadas || ["Genérico", "Bosch", "Truper", "Stanley"]).join(", "));
+  const [categoriasProdText, setCategoriasProdText] = useState((empresa.categorias_productos || ["Herramientas", "Electricidad", "Plomería", "Construcción"]).join(", "));
+  const [margenDivisa, setMargenDivisa] = useState(String(empresa.margen_divisa_pct ?? 30));
+  const [margenBcv, setMargenBcv] = useState(String(empresa.margen_bcv_pct ?? 35));
+  const [stockMinAlerta, setStockMinAlerta] = useState(String(empresa.stock_minimo_alerta ?? 5));
+  const [unidadesCobroText, setUnidadesCobroText] = useState((empresa.unidades_cobro || ["punto", "metro", "servicio", "hora", "día", "equipo"]).join(", "));
+  const [categoriasServText, setCategoriasServText] = useState((empresa.categorias_servicios || ["Instalación", "Mantenimiento", "Configuración", "Logística"]).join(", "));
 
-    // 4. Operaciones en Campo & Viáticos (Pendientes por definir con cifras reales)
-    tarifaViaticoLocalUSD: 0,
-    tarifaViaticoForaneoUSD: 0,
-    porcentajeComisionCuadrilla: 0,
-    requiereFirmaActaObligatoria: true,
-    horarioAtencion: "Lunes a Viernes en horario de oficina",
-
-    // 5. Programa Técnicos Aliados (B2B)
-    descuentoTecnicoMayoristaPct: 0,
-    comisionReferidoPct: 0,
-    portalTecnicosUrl: "https://tec.somostecnosmart.com",
-
-    // 6. Conectividad & APIs
-    whatsappOficial: "0412-2789273",
-    dominioResend: "somostecnosmart.com",
-    estadoSupabase: "Conectado",
-  });
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("ts_sistema_config");
-      if (saved) {
-        setConfig(prev => ({ ...prev, ...JSON.parse(saved) }));
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }, []);
+    setNombre(empresa.nombre);
+    setEslogan(empresa.eslogan || "");
+    setRif(empresa.rif);
+    setTelefono(empresa.telefono);
+    setEmail(empresa.email);
+    setDireccion(empresa.direccion);
+    setColorPrimario(empresa.color_primario || "#2563eb");
+    setIvaPct(String(empresa.iva_porcentaje ?? 16));
+    setDiasValidez(String(empresa.dias_validez_cotizacion ?? 7));
+    setLogoPreview(empresa.logo_url);
+    setLogoDocsPreview(empresa.logo_documentos_url || null);
+    setSelloPreview(empresa.sello_firma_url || null);
+    if (empresa.tipo_contribuyente) setTipoContribuyente(empresa.tipo_contribuyente);
+    if (empresa.igtf_porcentaje !== undefined) setIgtfPct(String(empresa.igtf_porcentaje));
+    if (empresa.serie_factura) setSerieFactura(empresa.serie_factura);
+    if (empresa.correlativo_factura !== undefined) setCorrFactura(String(empresa.correlativo_factura));
+    if (empresa.serie_control) setSerieControl(empresa.serie_control);
+    if (empresa.correlativo_control !== undefined) setCorrControl(String(empresa.correlativo_control));
+    if (empresa.serie_cotizacion) setSerieCot(empresa.serie_cotizacion);
+    if (empresa.correlativo_cotizacion !== undefined) setCorrCot(String(empresa.correlativo_cotizacion));
+    if (empresa.cotizacion_clausulas) setClausulas(empresa.cotizacion_clausulas);
+    if (empresa.cajas_registradoras) setCajas(empresa.cajas_registradoras);
+    if (empresa.supervisor_pin) setSupervisorPin(empresa.supervisor_pin);
+    if (empresa.descuento_max_pct !== undefined) setDescuentoMax(String(empresa.descuento_max_pct));
+    if (empresa.tasa_preferida) setTasaPreferida(empresa.tasa_preferida);
+    if (empresa.formato_ticket) setFormatoTicket(empresa.formato_ticket);
+    if (empresa.marcas_personalizadas) setMarcasText(empresa.marcas_personalizadas.join(", "));
+    if (empresa.categorias_productos) setCategoriasProdText(empresa.categorias_productos.join(", "));
+    if (empresa.margen_divisa_pct !== undefined) setMargenDivisa(String(empresa.margen_divisa_pct));
+    if (empresa.margen_bcv_pct !== undefined) setMargenBcv(String(empresa.margen_bcv_pct));
+    if (empresa.stock_minimo_alerta !== undefined) setStockMinAlerta(String(empresa.stock_minimo_alerta));
+    if (empresa.unidades_cobro) setUnidadesCobroText(empresa.unidades_cobro.join(", "));
+    if (empresa.categorias_servicios) setCategoriasServText(empresa.categorias_servicios.join(", "));
+  }, [empresa]);
 
-  const handleGuardarConfig = () => {
-    setGuardando(true);
-    try {
-      localStorage.setItem("ts_sistema_config", JSON.stringify(config));
-      setMensajeGuardado(true);
-      setTimeout(() => setMensajeGuardado(false), 3000);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setGuardando(false);
-    }
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLogoFile(file);
+    setLogoPreview(URL.createObjectURL(file));
   };
 
-  const handleExportarBackup = () => {
-    const backupData = {
-      config,
-      exportadoEn: new Date().toISOString(),
-      version: "3.3",
-      empresa: "TecnoSmart VZL C.A",
-    };
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
-    const downloadAnchor = document.createElement("a");
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `tecnosmart_config_backup_${new Date().toISOString().split("T")[0]}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-  };
-
-  const handleRestaurarBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDataUrlUpload = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    setter: (val: string | null) => void
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const parsed = JSON.parse(event.target?.result as string);
-        if (parsed.config) {
-          setConfig(prev => ({ ...prev, ...parsed.config }));
-          localStorage.setItem("ts_sistema_config", JSON.stringify(parsed.config));
-        } else {
-          setConfig(prev => ({ ...prev, ...parsed }));
-          localStorage.setItem("ts_sistema_config", JSON.stringify(parsed));
-        }
-        setMensajeGuardado(true);
-        setTimeout(() => setMensajeGuardado(false), 3000);
-      } catch (err) {
-        alert("Archivo de configuración no válido.");
-      }
-    };
-    reader.readAsText(file);
+    reader.onload = () => setter(String(reader.result || ""));
+    reader.readAsDataURL(file);
   };
 
-  const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSavedMsg(null);
+
+    try {
+      let logoUrl = empresa.logo_url;
+      const parseCsv = (txt: string) =>
+        txt.split(",").map((s) => s.trim()).filter(Boolean);
+
+      const extraConfig = {
+        logo_documentos_url: logoDocsPreview,
+        sello_firma_url: selloPreview,
+        tipo_contribuyente: tipoContribuyente,
+        igtf_porcentaje: Number(igtfPct) || 3,
+        serie_factura: serieFactura.trim() || "FAC-",
+        correlativo_factura: Number(corrFactura) || 1,
+        serie_control: serieControl.trim() || "00-",
+        correlativo_control: Number(corrControl) || 1,
+        serie_cotizacion: serieCot.trim() || "COT-",
+        correlativo_cotizacion: Number(corrCot) || 1,
+        cotizacion_clausulas: clausulas.trim(),
+        cajas_registradoras: cajas,
+        supervisor_pin: supervisorPin.trim() || "1234",
+        descuento_max_pct: Number(descuentoMax) || 10,
+        tasa_preferida: tasaPreferida,
+        formato_ticket: formatoTicket,
+        marcas_personalizadas: parseCsv(marcasText),
+        categorias_productos: parseCsv(categoriasProdText),
+        margen_divisa_pct: Number(margenDivisa) || 30,
+        margen_bcv_pct: Number(margenBcv) || 35,
+        stock_minimo_alerta: Number(stockMinAlerta) || 5,
+        unidades_cobro: parseCsv(unidadesCobroText),
+        categorias_servicios: parseCsv(categoriasServText),
+      };
+
+      if (isSupabaseConfigured && empresa.id) {
+        if (logoFile) {
+          const ext = logoFile.name.split(".").pop() || "png";
+          const path = `${empresa.id}/logo-${Date.now()}.${ext}`;
+          const { error: upErr } = await supabase.storage
+            .from("logos-empresas")
+            .upload(path, logoFile, { upsert: true });
+          if (!upErr) {
+            const { data: pub } = supabase.storage.from("logos-empresas").getPublicUrl(path);
+            logoUrl = pub.publicUrl;
+          }
+        }
+
+        const { error: updErr } = await supabase
+          .from("empresas")
+          .update({
+            nombre: nombre.trim(),
+            eslogan: eslogan.trim(),
+            rif: rif.trim().toUpperCase(),
+            telefono: telefono.trim(),
+            email: email.trim(),
+            direccion: direccion.trim(),
+            color_primario: colorPrimario,
+            logo_url: logoUrl,
+            iva_porcentaje: Number(ivaPct) || 16,
+            dias_validez_cotizacion: Number(diasValidez) || 7,
+          })
+          .eq("id", empresa.id);
+
+        if (updErr) throw updErr;
+        updateEmpresaLocal(extraConfig);
+        await refreshEmpresa();
+      } else {
+        updateEmpresaLocal({
+          nombre: nombre.trim(),
+          eslogan: eslogan.trim(),
+          rif: rif.trim().toUpperCase(),
+          telefono: telefono.trim(),
+          email: email.trim(),
+          direccion: direccion.trim(),
+          color_primario: colorPrimario,
+          logo_url: logoPreview,
+          iva_porcentaje: Number(ivaPct) || 16,
+          dias_validez_cotizacion: Number(diasValidez) || 7,
+          ...extraConfig,
+        });
+      }
+
+      setSavedMsg("Configuración guardada correctamente en todo el sistema.");
+      setTimeout(() => setSavedMsg(null), 4000);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "No se pudieron guardar los cambios.");
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const handleExportarRespaldo = () => {
+    const data = {
+      exportado_el: new Date().toISOString(),
+      empresa,
+      cxc: localStorage.getItem("zentra_cxc"),
+      ordenes_compra: localStorage.getItem("zentra_ordenes_compra"),
+      retenciones: localStorage.getItem("zentra_retenciones_seniat"),
+      cajas_log: localStorage.getItem("zentra_pos_cajas_log"),
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Zentra_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const planLabel =
+    empresa.plan === "corporativo"
+      ? "Corporativo"
+      : empresa.plan === "pyme_pro"
+      ? "PyME Pro"
+      : "Básico";
+
+  const estadoBadge =
+    empresa.estado_suscripcion === "activo"
+      ? "bg-emerald-500/15 text-emerald-500 border-emerald-500/30"
+      : empresa.estado_suscripcion === "suspendido"
+      ? "bg-red-500/15 text-red-500 border-red-500/30"
+      : "bg-amber-500/15 text-amber-500 border-amber-500/30";
 
   return (
-    <ProtectedView
-      permiso="administracion.configuracion"
-      modulo="Centro de Configuración & Ajustes"
-    >
-      <div className="min-h-[calc(100vh-64px)] bg-[var(--ts-bg)]">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-28">
-
-        {/* ── Header Principal con Selector de Tabs ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+    <ProtectedView permiso="configuracion.ver" modulo="Configuración Enterprise">
+      <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <div className="p-2 bg-[var(--ts-red-subtle)] text-[var(--ts-red)] rounded-xl">
-                <Settings className="w-5 h-5" />
-              </div>
-              <h1 className="text-xl sm:text-2xl font-black text-[var(--ts-text-primary)]">
-                Centro de Configuración & Hub
-              </h1>
-            </div>
+            <h1 className="text-2xl font-black text-[var(--ts-text-primary)] flex items-center gap-2">
+              <Building2 className="w-6 h-6 text-blue-500" />
+              Centro de Configuración Enterprise
+            </h1>
             <p className="text-xs text-[var(--ts-text-muted)] mt-1">
-              Parametrización global de la empresa, políticas comerciales, SENIAT, operaciones y catálogo del ERP.
+              Parametriza tu identidad fiscal, series SENIAT, cajas POS, catálogos de inventario y respaldos.
             </p>
           </div>
-
-          {/* Switcher de Vistas */}
-          <div className="flex bg-[var(--ts-surface)] border border-[var(--ts-border)] p-1 rounded-xl shadow-xs self-start sm:self-auto">
-            <button
-              onClick={() => setActiveTab("configuracion")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                activeTab === "configuracion"
-                  ? "bg-[var(--ts-red)] text-white shadow-xs"
-                  : "text-[var(--ts-text-muted)] hover:text-[var(--ts-text-primary)]"
-              }`}
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Configuración General</span>
-            </button>
-            <button
-              onClick={() => setActiveTab("modulos")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                activeTab === "modulos"
-                  ? "bg-[var(--ts-red)] text-white shadow-xs"
-                  : "text-[var(--ts-text-muted)] hover:text-[var(--ts-text-primary)]"
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Directorio de Módulos</span>
-            </button>
-          </div>
         </div>
 
-        {/* ── Tarjeta de Usuario Activo ── */}
-        <div className="bg-[var(--ts-surface)] rounded-2xl border border-[var(--ts-border)] p-4 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
-          <div className="flex items-center gap-3.5">
-            <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-black text-base shrink-0 overflow-hidden shadow-xs"
-              style={{ backgroundColor: usuario?.roles?.color || "var(--ts-red)" }}
-            >
-              {usuario?.avatar_url ? (
-                <img src={usuario.avatar_url} alt={usuario.nombre} className="w-full h-full object-cover" />
-              ) : (
-                <span>{usuario?.nombre ? usuario.nombre.substring(0, 2).toUpperCase() : "TS"}</span>
-              )}
+        {/* Estado de Suscripción SaaS */}
+        <div className="rounded-2xl border border-[var(--ts-border)] bg-[var(--ts-surface)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-blue-600/15 text-blue-500 flex items-center justify-center">
+              <CreditCard className="w-5 h-5" />
             </div>
-            {loading ? (
-              <div className="space-y-1.5 py-1">
-                <div className="h-4 w-32 bg-[var(--ts-border)] rounded animate-pulse" />
-                <div className="h-3 w-40 bg-[var(--ts-border)]/60 rounded animate-pulse" />
-              </div>
-            ) : (
-              <div>
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-black text-[var(--ts-text-primary)]">{usuario?.nombre || "Usuario"}</p>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300">
-                    Activo
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--ts-text-muted)] mt-0.5">
-                  Rol: <strong className="text-[var(--ts-text-primary)]">{usuario?.roles?.nombre || "Personal"}</strong> · @{usuario?.username || "usuario"}
-                </p>
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            <Link
-              href="/perfil"
-              className="flex-1 sm:flex-initial text-center px-3 py-2 rounded-xl border border-[var(--ts-border)] text-xs font-bold text-[var(--ts-text-primary)] hover:bg-[var(--ts-surface-2)] transition-colors"
-            >
-              Mi Perfil
-            </Link>
-            <button
-              onClick={handleLogout}
-              className="px-3 py-2 rounded-xl bg-red-500/10 text-[var(--ts-red)] text-xs font-bold hover:bg-red-500/20 transition-colors flex items-center gap-1.5"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Cerrar Sesión</span>
-            </button>
-          </div>
-        </div>
-
-        {/* ══════════════════════════════════════════════
-            TAB 1: CONFIGURACIÓN INTEGRAL DEL SISTEMA
-        ══════════════════════════════════════════════ */}
-        {activeTab === "configuracion" && (
-          <div className="space-y-6">
-
-            {/* Aviso de feedback al guardar */}
-            {mensajeGuardado && (
-              <div className="p-3 bg-emerald-100 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 rounded-xl text-xs font-bold flex items-center gap-2 animate-in fade-in">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Configuración de TecnoSmart actualizada y sincronizada correctamente.</span>
-              </div>
-            )}
-
-            {/* ── SECCIÓN 1: IDENTIDAD & DATOS FISCALES ── */}
-            <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl p-5 shadow-xs">
-              <div className="flex items-center gap-2 mb-4">
-                <Building2 className="w-4 h-4 text-[var(--ts-red)]" />
-                <h3 className="text-sm font-black text-[var(--ts-text-primary)] uppercase tracking-wider">
-                  1. Identidad Corporativa & Datos Fiscales
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div>
-                  <label className="field-label">Razón Social Oficial</label>
-                  <input
-                    type="text"
-                    value={config.razonSocial}
-                    onChange={(e) => setConfig({ ...config, razonSocial: e.target.value })}
-                    className="field-input font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">RIF Fiscal</label>
-                  <input
-                    type="text"
-                    value={config.rif}
-                    onChange={(e) => setConfig({ ...config, rif: e.target.value })}
-                    className="field-input font-mono font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Teléfono / WhatsApp Central</label>
-                  <input
-                    type="text"
-                    value={config.telefono}
-                    onChange={(e) => setConfig({ ...config, telefono: e.target.value })}
-                    className="field-input font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Correo Oficial de Contacto</label>
-                  <input
-                    type="email"
-                    value={config.emailContacto}
-                    onChange={(e) => setConfig({ ...config, emailContacto: e.target.value })}
-                    className="field-input"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Correo de Finanzas / Pagos</label>
-                  <input
-                    type="email"
-                    value={config.emailFinanzas}
-                    onChange={(e) => setConfig({ ...config, emailFinanzas: e.target.value })}
-                    className="field-input"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Correo de Soporte Técnico</label>
-                  <input
-                    type="email"
-                    value={config.emailSoporte}
-                    onChange={(e) => setConfig({ ...config, emailSoporte: e.target.value })}
-                    className="field-input"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-4">
-                <label className="field-label">Dirección Fiscal & Cobertura Operativa</label>
-                <input
-                  type="text"
-                  value={config.direccion}
-                  onChange={(e) => setConfig({ ...config, direccion: e.target.value })}
-                  className="field-input"
-                />
-              </div>
-            </div>
-
-            {/* ── SECCIÓN 2: POLÍTICAS COMERCIALES & COTIZACIONES ── */}
-            <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl p-5 shadow-xs">
-              <div className="flex items-center gap-2 mb-4">
-                <Percent className="w-4 h-4 text-[var(--ts-red)]" />
-                <h3 className="text-sm font-black text-[var(--ts-text-primary)] uppercase tracking-wider">
-                  2. Políticas Comerciales & Cotizador
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="field-label">Validez de Cotizaciones (Días)</label>
-                  <select
-                    value={config.diasValidezCotizacion}
-                    onChange={(e) => setConfig({ ...config, diasValidezCotizacion: Number(e.target.value) })}
-                    className="field-input font-bold"
-                  >
-                    <option value={3}>3 días continuos</option>
-                    <option value={5}>5 días continuos</option>
-                    <option value={7}>7 días continuos (Estándar)</option>
-                    <option value={15}>15 días continuos</option>
-                    <option value={30}>30 días continuos</option>
-                  </select>
-                  <p className="text-[10px] text-[var(--ts-text-muted)] mt-1">Plazo de reserva de precios y equipos.</p>
-                </div>
-
-                <div>
-                  <label className="field-label">Descuento Comercial Máximo (%)</label>
-                  <input
-                    type="number"
-                    value={config.descuentoMaximoVentas}
-                    onChange={(e) => setConfig({ ...config, descuentoMaximoVentas: Number(e.target.value) })}
-                    className="field-input font-bold"
-                    min={0}
-                    max={50}
-                  />
-                  <p className="text-[10px] text-[var(--ts-text-muted)] mt-1">Límite para asesores antes de requerir aprobación.</p>
-                </div>
-
-                <div>
-                  <label className="field-label">Margen sobre Tasa BCV (%)</label>
-                  <input
-                    type="number"
-                    value={config.tasaMargenPct}
-                    onChange={(e) => setConfig({ ...config, tasaMargenPct: Number(e.target.value) })}
-                    className="field-input font-bold"
-                    step={0.5}
-                  />
-                  <p className="text-[10px] text-[var(--ts-text-muted)] mt-1">Ajuste cambiario de seguridad sobre tasa BCV.</p>
-                </div>
-              </div>
-
-              <div className="mt-4">
-                <label className="field-label">Cláusula Legal Predeterminada en Cotizaciones (PDF)</label>
-                <textarea
-                  value={config.notaLegalCotizacion}
-                  onChange={(e) => setConfig({ ...config, notaLegalCotizacion: e.target.value })}
-                  rows={2}
-                  className="field-input resize-none"
-                />
-              </div>
-            </div>
-
-            {/* ── SECCIÓN 3: FACTURACIÓN FISCAL SENIAT & NUMERACIÓN ── */}
-            <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl p-5 shadow-xs">
-              <div className="flex items-center gap-2 mb-4">
-                <Receipt className="w-4 h-4 text-[var(--ts-red)]" />
-                <h3 className="text-sm font-black text-[var(--ts-text-primary)] uppercase tracking-wider">
-                  3. Parámetros SENIAT, Facturación & Garantías
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div>
-                  <label className="field-label">Prefijo Facturas Fiscales</label>
-                  <input
-                    type="text"
-                    value={config.prefijoFactura}
-                    onChange={(e) => setConfig({ ...config, prefijoFactura: e.target.value.toUpperCase() })}
-                    className="field-input font-mono font-bold uppercase"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Correlativo Siguiente Factura</label>
-                  <input
-                    type="number"
-                    value={config.correlativoFactura}
-                    onChange={(e) => setConfig({ ...config, correlativoFactura: Number(e.target.value) })}
-                    className="field-input font-mono font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Prefijo Notas de Entrega</label>
-                  <input
-                    type="text"
-                    value={config.prefijoNotaEntrega}
-                    onChange={(e) => setConfig({ ...config, prefijoNotaEntrega: e.target.value.toUpperCase() })}
-                    className="field-input font-mono font-bold uppercase"
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label">Alícuota IVA Vigente (%)</label>
-                  <input
-                    type="number"
-                    value={config.alicuotaIva}
-                    onChange={(e) => setConfig({ ...config, alicuotaIva: Number(e.target.value) })}
-                    className="field-input font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-4">
-                <label className="field-label">Cláusula Oficial de Garantía en Facturas</label>
-                <textarea
-                  value={config.notaGarantiaDefault}
-                  onChange={(e) => setConfig({ ...config, notaGarantiaDefault: e.target.value })}
-                  rows={2}
-                  className="field-input resize-none"
-                />
-              </div>
-            </div>
-
-            {/* ── SECCIÓN 4: OPERACIONES EN CAMPO & VIÁTICOS ── */}
-            <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl p-5 shadow-xs">
-              <div className="flex items-center gap-2 mb-4">
-                <Wrench className="w-4 h-4 text-[var(--ts-red)]" />
-                <h3 className="text-sm font-black text-[var(--ts-text-primary)] uppercase tracking-wider">
-                  4. Operaciones en Campo, Cuadrillas & Viáticos
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="field-label">Viático Zona Local (Tinaquillo / Cojedes) USD</label>
-                  <input
-                    type="number"
-                    value={config.tarifaViaticoLocalUSD}
-                    onChange={(e) => setConfig({ ...config, tarifaViaticoLocalUSD: Number(e.target.value) })}
-                    className="field-input font-bold"
-                  />
-                  <p className="text-[10px] text-[var(--ts-text-muted)] mt-1">Cubre traslados urbanos en zona base.</p>
-                </div>
-
-                <div>
-                  <label className="field-label">Viático Zona Foránea (Valencia / Caracas) USD</label>
-                  <input
-                    type="number"
-                    value={config.tarifaViaticoForaneoUSD}
-                    onChange={(e) => setConfig({ ...config, tarifaViaticoForaneoUSD: Number(e.target.value) })}
-                    className="field-input font-bold"
-                  />
-                  <p className="text-[10px] text-[var(--ts-text-muted)] mt-1">Combustible y peajes para obras foráneas.</p>
-                </div>
-
-                <div>
-                  <label className="field-label">Comisión de Mano de Obra Cuadrilla (%)</label>
-                  <input
-                    type="number"
-                    value={config.porcentajeComisionCuadrilla}
-                    onChange={(e) => setConfig({ ...config, porcentajeComisionCuadrilla: Number(e.target.value) })}
-                    className="field-input font-bold"
-                  />
-                  <p className="text-[10px] text-[var(--ts-text-muted)] mt-1">% liquidado al líder técnico y ayudantes.</p>
-                </div>
-              </div>
-
-              <div className="mt-4">
-                <label className="field-label">Horario de Operaciones Técnicas</label>
-                <input
-                  type="text"
-                  value={config.horarioAtencion}
-                  onChange={(e) => setConfig({ ...config, horarioAtencion: e.target.value })}
-                  className="field-input"
-                />
-              </div>
-            </div>
-
-            {/* ── SECCIÓN 5: PROGRAMA TÉCNICOS ALIADOS B2B ── */}
-            <div className="bg-[var(--ts-surface)] border border-cyan-500/20 bg-cyan-500/5 rounded-2xl p-5 shadow-xs">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <HardHat className="w-4 h-4 text-cyan-600" />
-                  <h3 className="text-sm font-black text-[var(--ts-text-primary)] uppercase tracking-wider">
-                    5. Programa de Técnicos Aliados (B2B)
-                  </h3>
-                </div>
-                <span className="text-[10px] font-mono font-bold text-cyan-600 bg-cyan-500/10 px-2 py-0.5 rounded-full">
-                  tec.somostecnosmart.com
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-[var(--ts-text-primary)]">Plan {planLabel}</p>
+                <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${estadoBadge}`}>
+                  {empresa.estado_suscripcion}
                 </span>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="field-label">Descuento Catálogo Técnico Mayorista (%)</label>
-                  <input
-                    type="number"
-                    value={config.descuentoTecnicoMayoristaPct}
-                    onChange={(e) => setConfig({ ...config, descuentoTecnicoMayoristaPct: Number(e.target.value) })}
-                    className="field-input font-bold"
-                  />
-                  <p className="text-[10px] text-[var(--ts-text-muted)] mt-1">
-                    Margen especial aplicado sobre precios de venta al público en el portal de técnicos.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="field-label">Comisión por Referir Nuevos Clientes (%)</label>
-                  <input
-                    type="number"
-                    value={config.comisionReferidoPct}
-                    onChange={(e) => setConfig({ ...config, comisionReferidoPct: Number(e.target.value) })}
-                    className="field-input font-bold"
-                  />
-                  <p className="text-[10px] text-[var(--ts-text-muted)] mt-1">
-                    Bono otorgado al técnico aliado al derivar una instalación completada con éxito.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* ── SECCIÓN 6: INFRAESTRUCTURA CLOUD & CONECTIVIDAD ── */}
-            <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl p-5 shadow-xs">
-              <div className="flex items-center gap-2 mb-4">
-                <Cloud className="w-4 h-4 text-[var(--ts-red)]" />
-                <h3 className="text-sm font-black text-[var(--ts-text-primary)] uppercase tracking-wider">
-                  6. Infraestructura Cloud & Servicios Activos
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Database className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                    <div>
-                      <p className="text-xs font-bold text-[var(--ts-text-primary)]">Supabase Database & Auth</p>
-                      <p className="text-[10px] text-[var(--ts-text-muted)]">PostgreSQL · Storage Activo</p>
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600">
-                    Online
-                  </span>
-                </div>
-
-                <div className="p-3.5 rounded-xl border border-blue-500/20 bg-blue-500/5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Mail className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                    <div>
-                      <p className="text-xs font-bold text-[var(--ts-text-primary)]">Resend Email API</p>
-                      <p className="text-[10px] text-[var(--ts-text-muted)]">somostecnosmart.com (DKIM)</p>
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-600">
-                    Verificado
-                  </span>
-                </div>
-
-                <div className="p-3.5 rounded-xl border border-amber-500/20 bg-amber-500/5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Globe className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-                    <div>
-                      <p className="text-xs font-bold text-[var(--ts-text-primary)]">Cloudflare + Vercel</p>
-                      <p className="text-[10px] text-[var(--ts-text-muted)]">app. y tec.somostecnosmart.com</p>
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-600">
-                    Protegido
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* ── SECCIÓN 7: RESPALDO & MANTENIMIENTO ── */}
-            <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl p-5 shadow-xs">
-              <div className="flex items-center gap-2 mb-3">
-                <Database className="w-4 h-4 text-[var(--ts-red)]" />
-                <h3 className="text-sm font-black text-[var(--ts-text-primary)] uppercase tracking-wider">
-                  7. Respaldo de Configuración & Mantenimiento
-                </h3>
-              </div>
-              <p className="text-xs text-[var(--ts-text-muted)] mb-4">
-                Exporta una copia de seguridad en formato JSON con todos los ajustes de la empresa o restaura un respaldo previo.
+              <p className="text-xs text-[var(--ts-text-muted)] flex items-center gap-1.5 mt-0.5">
+                <Calendar className="w-3.5 h-3.5" />
+                Fecha de corte:{" "}
+                {empresa.fecha_corte
+                  ? new Date(empresa.fecha_corte).toLocaleDateString("es-VE")
+                  : "Periodo de prueba (14 días)"}
               </p>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleExportarBackup}
-                  className="flex items-center gap-1.5 px-4 py-2.5 bg-[var(--ts-surface-2)] hover:bg-[var(--ts-surface)] border border-[var(--ts-border)] text-[var(--ts-text-primary)] rounded-xl text-xs font-bold transition-colors"
-                >
-                  <Download className="w-4 h-4 text-emerald-600" />
-                  <span>Exportar Respaldo JSON</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-1.5 px-4 py-2.5 bg-[var(--ts-surface-2)] hover:bg-[var(--ts-surface)] border border-[var(--ts-border)] text-[var(--ts-text-primary)] rounded-xl text-xs font-bold transition-colors"
-                >
-                  <Upload className="w-4 h-4 text-blue-600" />
-                  <span>Restaurar desde JSON</span>
-                </button>
-
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleRestaurarBackup}
-                  accept=".json"
-                  className="hidden"
-                />
-              </div>
             </div>
-
-            {/* Botón de Guardado Flotante / Fijo */}
-            {esAdmin && (
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={handleGuardarConfig}
-                  disabled={guardando}
-                  className="flex items-center gap-2 bg-[var(--ts-red)] hover:bg-red-700 text-white font-bold text-xs py-3 px-6 rounded-xl transition-all shadow-md active:scale-95 disabled:opacity-50"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{guardando ? "Guardando..." : "Guardar Ajustes de Sistema"}</span>
-                </button>
-              </div>
-            )}
-
           </div>
-        )}
 
-        {/* ══════════════════════════════════════════════
-            TAB 2: DIRECTORIO VISUAL DE TODOS LOS MÓDULOS
-        ══════════════════════════════════════════════ */}
-        {activeTab === "modulos" && (
-          <div className="space-y-6">
-
-            {/* Buscador de Módulos */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-[var(--ts-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchModulos}
-                onChange={(e) => setSearchModulos(e.target.value)}
-                placeholder="Filtrar cualquier módulo por nombre o descripción..."
-                className="w-full text-xs pl-10 pr-4 py-3 rounded-xl border border-[var(--ts-border)] bg-[var(--ts-surface)] text-[var(--ts-text-primary)] placeholder:text-[var(--ts-text-muted)] focus:outline-none focus:border-[var(--ts-red)] shadow-xs"
-              />
-            </div>
-
-            {/* Grid de Secciones */}
-            <div className="space-y-6">
-              {CATALOGO_MODULOS.map((seccion, sIdx) => {
-                if (seccion.permiso && !tienePermiso(permisosUsuario, seccion.permiso)) return null;
-
-                const itemsFiltrados = seccion.items.filter(it => {
-                  if (!searchModulos) return true;
-                  const term = searchModulos.toLowerCase();
-                  return it.label.toLowerCase().includes(term) || it.desc.toLowerCase().includes(term);
-                });
-
-                if (itemsFiltrados.length === 0) return null;
-
-                return (
-                  <div key={sIdx} className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl p-5 shadow-xs">
-                    <h3 className="text-xs font-black text-[var(--ts-text-muted)] uppercase tracking-widest mb-4">
-                      {seccion.categoria}
-                    </h3>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {itemsFiltrados.map((item, itIdx) => {
-                        const Icon = item.icon;
-                        return (
-                          <Link
-                            key={itIdx}
-                            href={item.href}
-                            className="flex items-start gap-3 p-3.5 rounded-xl border border-[var(--ts-border)] bg-[var(--ts-surface-2)]/60 hover:bg-[var(--ts-surface-2)] hover:border-[var(--ts-red)]/30 transition-all group"
-                          >
-                            <div className="p-2 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] text-[var(--ts-text-primary)] group-hover:text-[var(--ts-red)] group-hover:border-[var(--ts-red)]/30 transition-colors shrink-0">
-                              <Icon className="w-4 h-4" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-[var(--ts-text-primary)] group-hover:text-[var(--ts-red)] transition-colors truncate">
-                                {item.label}
-                              </p>
-                              <p className="text-[10px] text-[var(--ts-text-muted)] mt-0.5 line-clamp-2">
-                                {item.desc}
-                              </p>
-                            </div>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
+          <div className="flex items-center gap-2 text-xs text-emerald-500 font-semibold">
+            <ShieldCheck className="w-4 h-4" />
+            Aislamiento Multi-Tenant activo
           </div>
-        )}
-
-        {/* ── Footer Branding ── */}
-        <div className="text-center mt-10">
-          <p className="text-[10px] text-[var(--ts-text-muted)] font-medium">
-            TecnoSmart VZL C.A · RIF J-50701960-8 · Tinaquillo, Cojedes
-          </p>
-          <p className="text-[9px] text-[var(--ts-text-muted)]/70 mt-0.5">Portal Interno ERP Modular v3.3</p>
         </div>
 
+        {/* Barra de Pestañas Estilo Odoo / Holded */}
+        <div className="flex flex-nowrap overflow-x-auto gap-2 border-b border-[var(--ts-border)] pb-2">
+          {[
+            { id: "empresa", label: "Empresa & Marca", icon: Building2 },
+            { id: "fiscal", label: "Fiscal SENIAT & Series", icon: FileText },
+            { id: "pos", label: "POS, Cajas & Tasas", icon: MonitorCheck },
+            { id: "catalogos", label: "Catálogos & Márgenes", icon: Package },
+            { id: "respaldo", label: "Respaldo & Accesos", icon: ShieldCheck },
+          ].map((t) => {
+            const Icon = t.icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as SettingsTab)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+                  activeTab === t.id
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-[var(--ts-text-muted)] hover:bg-[var(--ts-surface-2)]"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Formulario Principal */}
+        <form
+          onSubmit={handleSave}
+          className="rounded-2xl border border-[var(--ts-border)] bg-[var(--ts-surface)] p-6 space-y-6"
+        >
+          {/* TAB 1: EMPRESA & MARCA */}
+          {activeTab === "empresa" && (
+            <div className="space-y-5">
+              <div className="grid sm:grid-cols-3 gap-4 pb-4 border-b border-[var(--ts-border)]">
+                {/* Logo Sistema */}
+                <div className="flex items-center gap-3">
+                  {logoPreview ? (
+                    <img src={logoPreview} alt="Logo" className="w-14 h-14 rounded-xl object-contain bg-white p-1 border border-[var(--ts-border)] shrink-0" />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl text-white font-black text-lg flex items-center justify-center shrink-0" style={{ backgroundColor: colorPrimario }}>
+                      {(nombre || "Z").charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" /> Logo Sistema
+                      <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+                    </label>
+                    <p className="text-[10px] text-[var(--ts-text-muted)]">Menú lateral del ERP</p>
+                  </div>
+                </div>
+
+                {/* Logo Documentos */}
+                <div className="flex items-center gap-3">
+                  {logoDocsPreview ? (
+                    <img src={logoDocsPreview} alt="Logo PDF" className="w-14 h-14 rounded-xl object-contain bg-white p-1 border border-[var(--ts-border)] shrink-0" />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl border border-dashed border-[var(--ts-border)] bg-[var(--ts-surface-2)] text-[9px] text-[var(--ts-text-muted)] flex items-center justify-center text-center p-1 shrink-0">
+                      Logo PDF
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" /> Logo PDF/Facturas
+                      <input type="file" accept="image/*" onChange={(e) => handleDataUrlUpload(e, setLogoDocsPreview)} className="hidden" />
+                    </label>
+                    <p className="text-[10px] text-[var(--ts-text-muted)]">Cotizaciones y Facturas</p>
+                  </div>
+                </div>
+
+                {/* Sello / Firma */}
+                <div className="flex items-center gap-3">
+                  {selloPreview ? (
+                    <img src={selloPreview} alt="Sello" className="w-14 h-14 rounded-xl object-contain bg-white p-1 border border-[var(--ts-border)] shrink-0" />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl border border-dashed border-[var(--ts-border)] bg-[var(--ts-surface-2)] text-[9px] text-[var(--ts-text-muted)] flex items-center justify-center text-center p-1 shrink-0">
+                      Sello PNG
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" /> Sello / Firma
+                      <input type="file" accept="image/*" onChange={(e) => handleDataUrlUpload(e, setSelloPreview)} className="hidden" />
+                    </label>
+                    <p className="text-[10px] text-[var(--ts-text-muted)]">Retenciones y PDFs</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">Nombre comercial / Razón social</label>
+                  <input type="text" required value={nombre} onChange={(e) => setNombre(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm text-[var(--ts-text-primary)]" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">Eslogan o actividad comercial</label>
+                  <input type="text" value={eslogan} onChange={(e) => setEslogan(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm text-[var(--ts-text-primary)]" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">RIF / Identificación fiscal</label>
+                  <input type="text" value={rif} onChange={(e) => setRif(e.target.value)} onBlur={() => setRif(normalizarDocumentoFiscal(rif, "rif"))} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm text-[var(--ts-text-primary)] uppercase" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">Teléfono / WhatsApp</label>
+                  <input type="text" value={telefono} onChange={(e) => setTelefono(e.target.value)} onBlur={() => setTelefono(normalizarTelefono(telefono))} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm text-[var(--ts-text-primary)]" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">Correo de contacto</label>
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm text-[var(--ts-text-primary)]" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1 flex items-center gap-1">
+                    <Palette className="w-3.5 h-3.5" /> Color corporativo
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={colorPrimario} onChange={(e) => setColorPrimario(e.target.value)} className="w-10 h-10 rounded-lg border border-[var(--ts-border)] bg-transparent cursor-pointer" />
+                    <input type="text" value={colorPrimario} onChange={(e) => setColorPrimario(e.target.value)} className="flex-1 h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm font-mono" />
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">Dirección fiscal</label>
+                  <input type="text" value={direccion} onChange={(e) => setDireccion(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm text-[var(--ts-text-primary)]" />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: FISCAL SENIAT & SERIES */}
+          {activeTab === "fiscal" && (
+            <div className="space-y-5">
+              <div className="grid sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">Tipo Contribuyente</label>
+                  <select value={tipoContribuyente} onChange={(e) => setTipoContribuyente(e.target.value as any)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-xs">
+                    <option value="ordinario">Ordinario</option>
+                    <option value="especial">Especial (Agente Ret.)</option>
+                    <option value="formal">Formal (Sin IVA)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">IVA General (%)</label>
+                  <input type="number" value={ivaPct} onChange={(e) => setIvaPct(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">IGTF Divisas (%)</label>
+                  <input type="number" value={igtfPct} onChange={(e) => setIgtfPct(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--ts-text-secondary)] mb-1">Validez Cot. (días)</label>
+                  <input type="number" value={diasValidez} onChange={(e) => setDiasValidez(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-sm" />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--ts-border)] bg-[var(--ts-surface-2)]/40 p-4 space-y-3">
+                <span className="text-xs font-bold text-cyan-400 uppercase tracking-wider block">
+                  Series y Correlativos de Documentos
+                </span>
+                <div className="grid sm:grid-cols-3 gap-3 text-xs">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-[var(--ts-text-muted)] block mb-1">Serie Factura</label>
+                      <input type="text" value={serieFactura} onChange={(e) => setSerieFactura(e.target.value)} className="w-full h-9 px-2.5 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] font-mono" />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-[var(--ts-text-muted)] block mb-1">Próx. N°</label>
+                      <input type="number" value={corrFactura} onChange={(e) => setCorrFactura(e.target.value)} className="w-full h-9 px-2.5 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] font-mono" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-[var(--ts-text-muted)] block mb-1">Serie Control</label>
+                      <input type="text" value={serieControl} onChange={(e) => setSerieControl(e.target.value)} className="w-full h-9 px-2.5 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] font-mono" />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-[var(--ts-text-muted)] block mb-1">Próx. Control</label>
+                      <input type="number" value={corrControl} onChange={(e) => setCorrControl(e.target.value)} className="w-full h-9 px-2.5 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] font-mono" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-[var(--ts-text-muted)] block mb-1">Serie Cotiz.</label>
+                      <input type="text" value={serieCot} onChange={(e) => setSerieCot(e.target.value)} className="w-full h-9 px-2.5 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] font-mono" />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-[var(--ts-text-muted)] block mb-1">Próx. Cotiz.</label>
+                      <input type="number" value={corrCot} onChange={(e) => setCorrCot(e.target.value)} className="w-full h-9 px-2.5 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] font-mono" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--ts-border)] bg-[var(--ts-surface-2)]/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-blue-400 uppercase tracking-wider">
+                    Cláusulas de Cotización (PDF)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => setClausulas("• Garantía sujeta a condiciones del fabricante y factura emitida.\n• Validez comercial de 7 días hábiles.\n• Precios sujetos a disponibilidad de inventario.")} className="px-2.5 py-1 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] text-[10px] font-semibold">Estándar</button>
+                    <button type="button" onClick={() => setClausulas("• Materiales eléctricos y ferretería sin cambio después de cortados o instalados.\n• Despacho gratuito en compras mayores a $150.\n• En pagos en Bolívares aplica tasa BCV vigente al momento de la transferencia.")} className="px-2.5 py-1 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] text-[10px] font-semibold">Ferretería</button>
+                    <button type="button" onClick={() => setClausulas("• Se requiere 50% de anticipo para iniciar la ejecución del servicio.\n• Mano de obra garantizada por 90 días.\n• Cualquier adicional será cotizado aparte.")} className="px-2.5 py-1 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] text-[10px] font-semibold">Servicios</button>
+                  </div>
+                </div>
+                <textarea rows={4} value={clausulas} onChange={(e) => setClausulas(e.target.value)} className="w-full p-3 rounded-xl bg-[var(--ts-surface)] border border-[var(--ts-border)] text-xs" />
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: POS, CAJAS & TASAS */}
+          {activeTab === "pos" && (
+            <div className="space-y-5">
+              <div className="grid sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">PIN Supervisor (POS)</label>
+                  <input type="text" value={supervisorPin} onChange={(e) => setSupervisorPin(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] font-mono" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Descuento Máx. (%)</label>
+                  <input type="number" value={descuentoMax} onChange={(e) => setDescuentoMax(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Tasa Activa POS</label>
+                  <select value={tasaPreferida} onChange={(e) => setTasaPreferida(e.target.value as any)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]">
+                    <option value="bcv">BCV Dólar</option>
+                    <option value="euro">BCV Euro</option>
+                    <option value="custom">Tasa Personalizada</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Formato Impresión</label>
+                  <select value={formatoTicket} onChange={(e) => setFormatoTicket(e.target.value as any)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]">
+                    <option value="80mm">Térmica 80mm</option>
+                    <option value="58mm">Térmica 58mm</option>
+                    <option value="carta">Carta / PDF</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--ts-border)] bg-[var(--ts-surface-2)]/40 p-4 space-y-3">
+                <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider block">
+                  Gestión de Cajas Registradoras
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={nuevaCajaNombre}
+                    onChange={(e) => setNuevaCajaNombre(e.target.value)}
+                    placeholder="Nombre de caja (ej: Caja 3 - Mayor)"
+                    className="flex-1 min-w-[180px] h-9 px-3 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={nuevaCajaAlm}
+                    onChange={(e) => setNuevaCajaAlm(e.target.value)}
+                    placeholder="Almacén vinculado"
+                    className="w-44 h-9 px-3 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!nuevaCajaNombre.trim()) return;
+                      setCajas([...cajas, { id: `caja-${Date.now()}`, nombre: nuevaCajaNombre.trim(), almacen: nuevaCajaAlm.trim() || "Almacén Principal", activa: true }]);
+                      setNuevaCajaNombre("");
+                    }}
+                    className="px-3.5 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Agregar Caja
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {cajas.map((c) => (
+                    <div key={c.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--ts-surface)] border border-[var(--ts-border)] text-xs">
+                      <div>
+                        <span className="font-bold text-[var(--ts-text-primary)]">{c.nombre}</span>
+                        <span className="text-[var(--ts-text-muted)] ml-2">· Descuenta de: {c.almacen}</span>
+                      </div>
+                      <button type="button" onClick={() => setCajas(cajas.filter((x) => x.id !== c.id))} className="text-rose-400 hover:text-rose-300 p-1">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: CATÁLOGOS & MÁRGENES */}
+          {activeTab === "catalogos" && (
+            <div className="space-y-4 text-xs">
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Lista de Marcas (separadas por coma)</label>
+                  <input type="text" value={marcasText} onChange={(e) => setMarcasText(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Categorías de Productos (separadas por coma)</label>
+                  <input type="text" value={categoriasProdText} onChange={(e) => setCategoriasProdText(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Unidades de Cobro — Servicios</label>
+                  <input type="text" value={unidadesCobroText} onChange={(e) => setUnidadesCobroText(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Categorías de Servicios</label>
+                  <input type="text" value={categoriasServText} onChange={(e) => setCategoriasServText(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]" />
+                </div>
+              </div>
+              <div className="grid sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Margen General Divisa (%)</label>
+                  <input type="number" value={margenDivisa} onChange={(e) => setMargenDivisa(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Margen General Bs. BCV (%)</label>
+                  <input type="number" value={margenBcv} onChange={(e) => setMargenBcv(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[var(--ts-text-secondary)] mb-1">Stock Mínimo de Alerta Global</label>
+                  <input type="number" value={stockMinAlerta} onChange={(e) => setStockMinAlerta(e.target.value)} className="w-full h-10 px-3 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)]" />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: RESPALDO & ACCESOS */}
+          {activeTab === "respaldo" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={handleExportarRespaldo}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-400 text-xs font-bold"
+                >
+                  <Download className="w-4 h-4" /> Exportar Respaldo Completo (JSON)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateEmpresaLocal(EMPRESA_DEFAULT);
+                    setSavedMsg("Valores de fábrica restaurados.");
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-400 text-xs font-bold"
+                >
+                  <RotateCcw className="w-4 h-4" /> Restaurar Valores Predeterminados
+                </button>
+              </div>
+              <div className="pt-3 border-t border-[var(--ts-border)]">
+                <h2 className="text-xs font-bold text-[var(--ts-text-muted)] uppercase mb-3">Accesos Directos a Módulos</h2>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  {MODULOS_ZENTRA.map((m) => {
+                    const Icon = m.icon;
+                    return (
+                      <Link key={m.href} href={m.href} className="flex items-center gap-2 p-3 rounded-xl border border-[var(--ts-border)] bg-[var(--ts-surface-2)] hover:border-blue-500/50 text-xs font-semibold text-[var(--ts-text-primary)] transition">
+                        <Icon className="w-4 h-4 text-blue-500 shrink-0" />
+                        <span className="truncate">{m.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-3 border-t border-[var(--ts-border)]">
+            {savedMsg ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-500">
+                <CheckCircle2 className="w-4 h-4" />
+                {savedMsg}
+              </span>
+            ) : (
+              <span />
+            )}
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow transition disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? "Guardando..." : "Guardar Configuración"}
+            </button>
+          </div>
+        </form>
       </div>
-    </div>
     </ProtectedView>
   );
 }

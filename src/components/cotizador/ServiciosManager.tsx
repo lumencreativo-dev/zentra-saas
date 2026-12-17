@@ -13,6 +13,7 @@ import {
 import type { ServicioManoObra } from "@/lib/types";
 import { formatUSD } from "@/lib/utils";
 import { useUsuario } from "@/hooks/useUsuario";
+import { useEmpresa } from "@/hooks/useEmpresa";
 import { tienePermiso } from "@/lib/permissions";
 
 const UNIDADES_SUGERIDAS = [
@@ -50,11 +51,12 @@ const CAT_COLORS: Record<string, { text: string; bg: string; border: string }> =
 
 export default function ServiciosManager() {
   const { usuario } = useUsuario();
+  const { empresa } = useEmpresa();
+  const unidadesLista = (empresa.unidades_cobro && empresa.unidades_cobro.length > 0) ? empresa.unidades_cobro : UNIDADES_SUGERIDAS;
+  const categoriasLista = (empresa.categorias_servicios && empresa.categorias_servicios.length > 0) ? empresa.categorias_servicios : CATEGORIAS_SUGERIDAS;
   const permisos = usuario?.roles?.permisos || (usuario?.rol_id === "admin" ? ["*"] : []);
-  const esTecnico = usuario?.rol_id === "tecnico" || usuario?.rol_id === "tecnico_aliado" || usuario?.rol_id === "lider_tecnico";
   const esAdmin = usuario?.rol_id === "admin" || permisos.includes("*");
-  // Los técnicos bajo ninguna circunstancia pueden editar servicios o tarifas
-  const puedeGestionarServicios = !esTecnico && (esAdmin || tienePermiso(permisos, "inventario.gestionar"));
+  const puedeGestionarServicios = esAdmin || tienePermiso(permisos, "inventario.gestionar");
 
   const [servicios, setServicios] = useState<ServicioManoObra[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,7 +64,7 @@ export default function ServiciosManager() {
   const [filtroCategoria, setFiltroCategoria] = useState("TODAS");
 
   // Edición rápida inline
-  const [preciosEditados, setPreciosEditados] = useState<Record<string, { base?: number; tecnico?: number }>>({});
+  const [preciosEditados, setPreciosEditados] = useState<Record<string, { base?: number }>>({});
   const [guardandoInline, setGuardandoInline] = useState<string | null>(null);
 
   // Modal Crear / Editar
@@ -85,7 +87,6 @@ export default function ServiciosManager() {
   const [formUnidad, setFormUnidad] = useState("punto");
   const [formPrecioBase, setFormPrecioBase] = useState<number>(0);
   const [formPrecioMax, setFormPrecioMax] = useState<number>(0);
-  const [formPrecioTecnico, setFormPrecioTecnico] = useState<number>(0);
   const [formDetalles, setFormDetalles] = useState("");
 
   const cargar = async () => {
@@ -135,14 +136,13 @@ export default function ServiciosManager() {
     const total = servicios.length;
     const activos = servicios.filter(s => s.activo !== false).length;
     const promedioBase = total > 0 ? servicios.reduce((acc, s) => acc + (s.precio_base || 0), 0) / total : 0;
-    const conTarifaTecnico = servicios.filter(s => (s.precio_tecnico || 0) > 0).length;
-    return { total, activos, promedioBase, conTarifaTecnico };
+    return { total, activos, promedioBase };
   }, [servicios]);
 
-  // Guardar cambio inline de precio base o técnico
+  // Guardar cambio inline de precio base
   const handleGuardarInline = async (s: ServicioManoObra) => {
     if (!puedeGestionarServicios) {
-      alert("Acceso denegado: Los técnicos no tienen permisos para modificar tarifas de servicios.");
+      alert("Acceso denegado: No tienes permisos para modificar tarifas de servicios.");
       return;
     }
     const edicion = preciosEditados[s.id];
@@ -151,12 +151,10 @@ export default function ServiciosManager() {
     setGuardandoInline(s.id);
     try {
       const nuevoBase = edicion.base !== undefined ? edicion.base : s.precio_base;
-      const nuevoTecnico = edicion.tecnico !== undefined ? edicion.tecnico : s.precio_tecnico;
 
       const actualizado = await upsertServicio({
         ...s,
         precio_base: nuevoBase,
-        precio_tecnico: nuevoTecnico,
         precio_max: s.precio_max && s.precio_max < nuevoBase ? nuevoBase : s.precio_max
       });
 
@@ -186,7 +184,6 @@ export default function ServiciosManager() {
     setFormUnidad("punto");
     setFormPrecioBase(0);
     setFormPrecioMax(0);
-    setFormPrecioTecnico(0);
     setFormDetalles("");
     setModalOpen(true);
   };
@@ -207,7 +204,6 @@ export default function ServiciosManager() {
     setFormUnidad(s.unidad || "punto");
     setFormPrecioBase(s.precio_base || 0);
     setFormPrecioMax(s.precio_max || s.precio_base || 0);
-    setFormPrecioTecnico(s.precio_tecnico || 0);
     setFormDetalles(s.detalles || "");
     setModalOpen(true);
   };
@@ -261,7 +257,6 @@ export default function ServiciosManager() {
         unidad: formUnidad.trim(),
         precio_base: Number(formPrecioBase) || 0,
         precio_max: Number(formPrecioMax) || Number(formPrecioBase) || 0,
-        precio_tecnico: Number(formPrecioTecnico) || undefined,
         detalles: formDetalles.trim(),
         activo: editingServicio ? editingServicio.activo : true,
       };
@@ -305,7 +300,7 @@ export default function ServiciosManager() {
   // Restaurar Predeterminados
   const handleRestaurar = async () => {
     if (!puedeGestionarServicios) return;
-    if (!confirm("¿Deseas recargar la lista de los 15 servicios estándar iniciales de TecnoSmart?")) return;
+    if (!confirm("¿Deseas recargar la lista de servicios estándar iniciales?")) return;
     setLoading(true);
     try {
       const res = await restaurarServiciosPredeterminados();
@@ -344,7 +339,7 @@ export default function ServiciosManager() {
               type="button"
               onClick={handleRestaurar}
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[var(--ts-text-muted)] hover:text-white bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl transition-all"
-              title="Cargar los 15 servicios estándar predeterminados de TecnoSmart"
+              title="Cargar servicios estándar predeterminados"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Restaurar Iniciales</span>
@@ -386,7 +381,7 @@ export default function ServiciosManager() {
       )}
 
       {/* ── KPIS RÁPIDOS ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-4 rounded-2xl bg-[var(--ts-surface)] border border-[var(--ts-border)]">
           <p className="text-[10px] font-bold text-[var(--ts-text-muted)] uppercase tracking-wider">Total Servicios</p>
           <p className="text-2xl font-black text-white mt-1">{kpis.total}</p>
@@ -403,12 +398,6 @@ export default function ServiciosManager() {
           <p className="text-[10px] font-bold text-[var(--ts-text-muted)] uppercase tracking-wider">Tarifa Base Promedio</p>
           <p className="text-2xl font-black text-amber-400 mt-1">{formatUSD(kpis.promedioBase)}</p>
           <p className="text-[10px] text-[var(--ts-text-muted)] mt-0.5">PVP referencial</p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[var(--ts-surface)] border border-[var(--ts-border)]">
-          <p className="text-[10px] font-bold text-[var(--ts-text-muted)] uppercase tracking-wider">Tarifas Técnicos</p>
-          <p className="text-2xl font-black text-purple-400 mt-1">{kpis.conTarifaTecnico}</p>
-          <p className="text-[10px] text-[var(--ts-text-muted)] mt-0.5">Precios aliados configurados</p>
         </div>
       </div>
 
@@ -480,7 +469,6 @@ export default function ServiciosManager() {
                 <th className="p-3.5 min-w-[260px]">Concepto / Servicio</th>
                 <th className="p-3.5 text-center">Unidad</th>
                 <th className="p-3.5 text-right whitespace-nowrap">Precio Base (PVP)</th>
-                <th className="p-3.5 text-right whitespace-nowrap">Precio Técnico</th>
                 <th className="p-3.5 text-center">Estado</th>
                 <th className="p-3.5 text-center w-24">Acciones</th>
               </tr>
@@ -488,14 +476,14 @@ export default function ServiciosManager() {
             <tbody className="divide-y divide-[var(--ts-border)] font-sans">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-xs text-[var(--ts-text-muted)]">
+                  <td colSpan={7} className="py-12 text-center text-xs text-[var(--ts-text-muted)]">
                     <RefreshCw className="w-5 h-5 animate-spin mx-auto text-[var(--ts-red)] mb-2" />
                     Cargando catálogo de servicios...
                   </td>
                 </tr>
               ) : serviciosFiltrados.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-xs text-[var(--ts-text-muted)]">
+                  <td colSpan={7} className="py-12 text-center text-xs text-[var(--ts-text-muted)]">
                     No se encontraron servicios que coincidan con la búsqueda.
                   </td>
                 </tr>
@@ -503,8 +491,7 @@ export default function ServiciosManager() {
                 serviciosFiltrados.map((s, idx) => {
                   const edicion = preciosEditados[s.id];
                   const hayCambios = edicion !== undefined && (
-                    (edicion.base !== undefined && edicion.base !== s.precio_base) ||
-                    (edicion.tecnico !== undefined && edicion.tecnico !== s.precio_tecnico)
+                    edicion.base !== undefined && edicion.base !== s.precio_base
                   );
                   const catStyle = CAT_COLORS[s.categoria || ""] || { text: "text-slate-300", bg: "bg-slate-500/10", border: "border-slate-500/30" };
 
@@ -575,37 +562,6 @@ export default function ServiciosManager() {
                         )}
                       </td>
 
-                      {/* Precio Técnico */}
-                      <td className="p-3.5 text-right whitespace-nowrap">
-                        {puedeGestionarServicios ? (
-                          <div className="inline-flex items-center gap-1.5 justify-end">
-                            <span className="text-[10px] text-[var(--ts-text-muted)] font-mono">$</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={edicion?.tecnico !== undefined ? edicion.tecnico : (s.precio_tecnico ?? s.precio_base)}
-                              onChange={(e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                setPreciosEditados(prev => ({
-                                  ...prev,
-                                  [s.id]: { ...prev[s.id], tecnico: val }
-                                }));
-                              }}
-                              className={`w-20 text-right bg-[var(--ts-surface-2)] border rounded-lg px-2 py-1 text-xs font-mono font-bold text-purple-300 focus:outline-none focus:border-[var(--ts-red)] ${
-                                edicion?.tecnico !== undefined && edicion.tecnico !== s.precio_tecnico
-                                  ? "border-amber-500 bg-amber-500/10"
-                                  : "border-[var(--ts-border)]"
-                              }`}
-                            />
-                          </div>
-                        ) : (
-                          <span className="font-mono font-bold text-purple-300 text-xs">
-                            {formatUSD(s.precio_tecnico ?? s.precio_base)}
-                          </span>
-                        )}
-                      </td>
-
                       {/* Estado */}
                       <td className="p-3.5 text-center whitespace-nowrap">
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
@@ -669,8 +625,14 @@ export default function ServiciosManager() {
 
       {/* ── MODAL CREAR / EDITAR SERVICIO ── */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl animate-in zoom-in-95">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setModalOpen(false)}
+        >
+          <div
+            className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl animate-in zoom-in-95"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-[var(--ts-border)]">
               <div className="flex items-center gap-2">
                 <span className="p-2 bg-[var(--ts-red)]/15 text-[var(--ts-red)] rounded-xl">
@@ -716,7 +678,7 @@ export default function ServiciosManager() {
                     onChange={(e) => setFormCategoria(e.target.value)}
                     className="w-full bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[var(--ts-red)]"
                   >
-                    {CATEGORIAS_SUGERIDAS.map(c => (
+                    {categoriasLista.map(c => (
                       <option key={c} value={c}>{c}</option>
                     ))}
                     <option value="OTRA">+ Otra Categoría...</option>
@@ -766,7 +728,7 @@ export default function ServiciosManager() {
                     onChange={(e) => setFormUnidad(e.target.value)}
                     className="flex-1 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[var(--ts-red)]"
                   >
-                    {UNIDADES_SUGERIDAS.map(u => (
+                    {unidadesLista.map(u => (
                       <option key={u} value={u}>por {u}</option>
                     ))}
                   </select>
@@ -780,8 +742,8 @@ export default function ServiciosManager() {
                 </div>
               </div>
 
-              {/* Tarifas */}
-              <div className="grid grid-cols-2 gap-3 p-3.5 bg-black/20 rounded-2xl border border-[var(--ts-border)]">
+              {/* Tarifa Base */}
+              <div className="p-3.5 bg-black/20 rounded-2xl border border-[var(--ts-border)]">
                 <div>
                   <label className="block text-xs font-bold text-emerald-400 uppercase tracking-wider mb-1">
                     Precio Base (PVP) *
@@ -796,24 +758,6 @@ export default function ServiciosManager() {
                       value={formPrecioBase || ""}
                       onChange={(e) => setFormPrecioBase(parseFloat(e.target.value) || 0)}
                       placeholder="0.00"
-                      className="w-full pl-7 pr-3 py-2 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl text-xs font-mono font-bold text-white focus:outline-none focus:border-[var(--ts-red)]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-purple-300 uppercase tracking-wider mb-1">
-                    Precio Técnico (Aliado)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[var(--ts-text-muted)] font-mono">$</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={formPrecioTecnico || ""}
-                      onChange={(e) => setFormPrecioTecnico(parseFloat(e.target.value) || 0)}
-                      placeholder="Opcional"
                       className="w-full pl-7 pr-3 py-2 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl text-xs font-mono font-bold text-white focus:outline-none focus:border-[var(--ts-red)]"
                     />
                   </div>

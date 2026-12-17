@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { User } from "lucide-react";
 import type { Cliente } from "@/lib/types";
+import { normalizarTelefono, normalizarDocumentoFiscal } from "@/lib/formatters";
 
 interface Props {
   cliente: Cliente;
@@ -44,6 +45,13 @@ export default function ClienteForm({ cliente, onChange }: Props) {
               placeholder={placeholder}
               value={(cliente[key] as string) ?? ""}
               onChange={(e) => onChange({ ...cliente, [key]: e.target.value })}
+              onBlur={(e) => {
+                if (key === "telefono") {
+                  onChange({ ...cliente, telefono: normalizarTelefono(e.target.value) });
+                } else if (key === "rif_cedula") {
+                  onChange({ ...cliente, rif_cedula: normalizarDocumentoFiscal(e.target.value, "auto") });
+                }
+              }}
               className="w-full border border-[var(--ts-border)] rounded-lg px-3 py-2.5 text-sm text-[var(--ts-text-primary)] placeholder-[#6e6e6e] focus:outline-none focus:ring-2 focus:ring-[#c9242b]/40 focus:border-[var(--ts-red)] transition"
             />
           </div>

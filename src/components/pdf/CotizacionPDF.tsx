@@ -12,7 +12,7 @@ import {
 } from "@react-pdf/renderer";
 import type { Cliente, LineaDetalle, ModoCotizacion, ResumenCotizacion } from "@/lib/types";
 import { formatFecha } from "@/lib/utils";
-import { LOGO_BLANCO_B64 } from "@/lib/assets/logo-b64";
+import type { EmpresaInfo } from "@/hooks/useEmpresa";
 
 // ── Estilos ───────────────────────────────────────────────────
 const S = StyleSheet.create({
@@ -23,7 +23,7 @@ const S = StyleSheet.create({
   },
   // Header — compacto con isotipo + texto
   header: {
-    backgroundColor: "#c9242b",
+    backgroundColor: "#2563EB",
     paddingHorizontal: 30,
     paddingVertical: 10,
     flexDirection: "row",
@@ -34,12 +34,12 @@ const S = StyleSheet.create({
   logoImg: { height: 28, width: 28 },                         // Isotipo cuadrado
   headerBrand: { flexDirection: "column", justifyContent: "center" },
   logoName: { color: "#ffffff", fontSize: 13, fontFamily: "Helvetica-Bold", letterSpacing: 0.5 },
-  logoSub: { color: "#ffcccc", fontSize: 6, letterSpacing: 1.2, marginTop: 1 },
+  logoSub: { color: "#dbeafe", fontSize: 6, letterSpacing: 1.2, marginTop: 1 },
   headerMeta: { flexDirection: "column", marginTop: 3 },
-  headerMetaLine: { color: "#ffdddd", fontSize: 6, marginTop: 1 },
+  headerMetaLine: { color: "#eff6ff", fontSize: 6, marginTop: 1 },
   headerRight: { alignItems: "flex-end" },
   cotNum: { color: "#ffffff", fontSize: 13, fontFamily: "Helvetica-Bold" },
-  cotFecha: { color: "#ffcccc", fontSize: 8, marginTop: 2 },
+  cotFecha: { color: "#dbeafe", fontSize: 8, marginTop: 2 },
 
   // Sección cliente
   seccion: { paddingHorizontal: 30, paddingTop: 16 },
@@ -145,24 +145,24 @@ const S = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 12,
     paddingVertical: 7,
-    backgroundColor: "#111111",
+    backgroundColor: "#0f172a",
   },
   totalLabel: { fontSize: 9, color: "#ffffff", fontFamily: "Helvetica-Bold" },
-  totalVal:   { fontSize: 9, color: "#c9242b", fontFamily: "Helvetica-Bold" },
+  totalVal:   { fontSize: 9, color: "#60a5fa", fontFamily: "Helvetica-Bold" },
 
   // Esquema de pago
   pagoBox: {
     marginHorizontal: 30,
     marginTop: 12,
-    backgroundColor: "#fff5f5",
-    border: "1pt solid #c9242b",
+    backgroundColor: "#eff6ff",
+    border: "1pt solid #2563EB",
     borderRadius: 6,
     padding: 10,
   },
   pagoTitulo: {
     fontSize: 8,
     fontFamily: "Helvetica-Bold",
-    color: "#c9242b",
+    color: "#2563EB",
     textTransform: "uppercase",
     letterSpacing: 0.8,
     marginBottom: 6,
@@ -216,6 +216,7 @@ export interface CotizacionPDFProps {
   moneda?:        "USD" | "VES";
   modoCotizacion?: ModoCotizacion;
   tasaBcv?:       number;
+  empresa?:       Partial<EmpresaInfo>;
 }
 
 function CotizacionDocument({
@@ -230,7 +231,15 @@ function CotizacionDocument({
   moneda,
   modoCotizacion,
   tasaBcv,
+  empresa,
 }: CotizacionPDFProps) {
+  const empNombre = empresa?.nombre || "Zentra ERP";
+  const empRif = empresa?.rif ? `RIF: ${empresa.rif}` : "";
+  const empTel = empresa?.telefono ? `Telf: ${empresa.telefono}` : "";
+  const empEmail = empresa?.email || "";
+  const empDir = empresa?.direccion || "";
+  const empColor = empresa?.color_primario || "#2563eb";
+  const empMeta = [empRif, empTel, empEmail].filter(Boolean).join("  ·  ");
   // Manejo de modo de cotización, moneda y factor de conversión
   const modo = modoCotizacion || resumen.modoCotizacion;
   const isVES = modo === "VES" || (moneda || resumen.moneda) === "VES";
@@ -288,22 +297,23 @@ function CotizacionDocument({
 
   return (
     <Document
-      title={`TecnoSmart - ${docTitle}`}
-      author="TecnoSmart VZL"
-      subject={esFactura ? "Factura de Servicios" : "Cotización de Servicios"}
+      title={`${empNombre} - ${docTitle}`}
+      author={empNombre}
+      subject={esFactura ? "Factura" : "Cotización"}
     >
       <Page size="A4" style={S.page}>
 
         {/* ── HEADER ── */}
-        <View style={S.header}>
+        <View style={[S.header, { backgroundColor: empColor }]}>
           <View style={S.headerLeft}>
-            <PDFImage src={LOGO_BLANCO_B64} style={S.logoImg} />
+            {(empresa?.logo_documentos_url || empresa?.logo_url) ? (
+              <PDFImage src={(empresa.logo_documentos_url || empresa.logo_url)!} style={S.logoImg} />
+            ) : null}
             <View style={S.headerBrand}>
-              <Text style={S.logoName}>TECNO SMART VZL C.A</Text>
-              <Text style={S.logoSub}>TIENDA ESPECIALIZADA · SOLUCIONES TECNOLÓGICAS</Text>
+              <Text style={S.logoName}>{empNombre.toUpperCase()}</Text>
               <View style={S.headerMeta}>
-                <Text style={S.headerMetaLine}>RIF: J-50701960-8  ·  Telf: 0412-2789273  ·  tecnosmartvzla@gmail.com</Text>
-                <Text style={S.headerMetaLine}>Av. Bolívar C/C c. Páez, Edif. Sta. Eduviges II, local-02, Tinaquillo, Cojedes</Text>
+                {empMeta ? <Text style={S.headerMetaLine}>{empMeta}</Text> : null}
+                {empDir ? <Text style={S.headerMetaLine}>{empDir}</Text> : null}
               </View>
             </View>
           </View>
@@ -466,11 +476,11 @@ function CotizacionDocument({
               <Text style={S.totalVal}>{fmt(totalPresupuesto)}</Text>
             </View>
             {isVES && currentTasaBcv > 0 && (
-              <View style={[S.resumenRow, { backgroundColor: "#fef2f2", paddingHorizontal: 10, paddingVertical: 4, borderBottom: "none" }]}>
-                <Text style={[S.resumenLabel, { fontSize: 7, color: "#991b1b", fontFamily: "Helvetica-Bold" }]}>
+              <View style={[S.resumenRow, { backgroundColor: "#f0f9ff", paddingHorizontal: 10, paddingVertical: 4, borderBottom: "none" }]}>
+                <Text style={[S.resumenLabel, { fontSize: 7, color: "#0369a1", fontFamily: "Helvetica-Bold" }]}>
                   Ref. Base USD (BCV):
                 </Text>
-                <Text style={[S.resumenVal, { fontSize: 7, color: "#991b1b", fontFamily: "Helvetica-Bold" }]}>
+                <Text style={[S.resumenVal, { fontSize: 7, color: "#0369a1", fontFamily: "Helvetica-Bold" }]}>
                   ${totalPresupuesto.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                 </Text>
               </View>
@@ -538,14 +548,16 @@ function CotizacionDocument({
 
         {/* ── GARANTÍAS ── */}
         <View style={S.garantias}>
-          <Text style={S.garantiaTitulo}>Condiciones & Garantías</Text>
+          <Text style={S.garantiaTitulo}>Condiciones Comerciales</Text>
           {[
-            "• Equipos: 1 año de garantía de fábrica (Hikvision).",
-            "• Instalación: 2 años de garantía bajo materiales y mano de obra TecnoSmart.",
-            "• Redes estructuradas: Hasta 5 años de garantía bajo protocolo TecnoSmart.",
-            (isVES || isUsdBCV)
-              ? "• Validez comercial: Cotización válida por 24 horas hábiles a partir de la fecha de emisión."
-              : "• Cotización válida por 15 días hábiles a partir de la fecha de emisión.",
+            ...(empresa?.cotizacion_clausulas
+              ? empresa.cotizacion_clausulas.split("\n").map((l: string) => l.trim()).filter(Boolean)
+              : [
+                  "• Garantía sujeta a condiciones del fabricante y factura emitida.",
+                  (isVES || isUsdBCV)
+                    ? "• Validez comercial: Cotización válida por 24 horas hábiles a partir de la fecha de emisión."
+                    : "• Cotización válida por 15 días hábiles a partir de la fecha de emisión.",
+                ]),
             ...(isVES && currentTasaBcv > 0
               ? [
                   `• Precios expresados en Bolívares (Bs.) calculados según tasa oficial del Banco Central de Venezuela (BCV: Bs. ${currentTasaBcv.toFixed(2)} / USD) a la fecha de emisión.`,
@@ -567,7 +579,7 @@ function CotizacionDocument({
 
         {/* ── FOOTER ── */}
         <View style={S.footer} fixed>
-          <Text style={S.footerText}>TECNO SMART VZL C.A  ·  RIF: J-50701960-8  ·  Telf: 0412-2789273  ·  tecnosmartvzla@gmail.com</Text>
+          <Text style={S.footerText}>{empNombre}{empMeta ? `  ·  ${empMeta}` : ""}</Text>
           <Text style={S.footerText}>{numeroCot}</Text>
         </View>
       </Page>

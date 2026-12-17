@@ -191,7 +191,7 @@ export default function PerfilManager() {
               {/* Indicador de estado en línea estilo Discord */}
               <div
                 className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-emerald-500 border-4 border-[var(--ts-surface)]"
-                title="En línea en TecnoSmart Portal"
+                title="En línea en Zentra ERP"
               />
             </div>
 

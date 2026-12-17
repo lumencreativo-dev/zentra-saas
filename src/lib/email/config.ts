@@ -1,48 +1,36 @@
 // ─────────────────────────────────────────────────────────────
-// src/lib/email/config.ts — Configuración y Remitentes Oficiales
-// Dominio: somostecnosmart.com
+// src/lib/email/config.ts — Configuración y Remitentes Zentra
 // ─────────────────────────────────────────────────────────────
 
+const APP_DOMAIN = process.env.NEXT_PUBLIC_EMAIL_DOMAIN || "zentra.app";
+
 export const BRAND = {
-  name: "TecnoSmart Vzl",
-  legalName: "TecnoSmart Vzl C.A.",
-  rif: "J-50701960-8",
-  phone: "0412-2789273",
-  whatsappNumber: "584122789273",
-  whatsappUrl: "https://wa.me/584122789273",
-  address: "Av. Bolívar C/C c. Páez, Edif. Sta. Eduviges II, local-02, Tinaquillo, Edo. Cojedes.",
-  domain: "somostecnosmart.com",
-  baseUrl: process.env.NEXT_PUBLIC_APP_URL || "https://somostecnosmart.com",
-  logoUrl: "https://somostecnosmart.com/logo-color.png",
+  name: "Zentra ERP",
+  legalName: "Zentra SaaS",
+  rif: "",
+  phone: process.env.NEXT_PUBLIC_WHATSAPP_VENTAS || "+58 412-0000000",
+  whatsappNumber: (process.env.NEXT_PUBLIC_WHATSAPP_VENTAS || "584120000000").replace(/\D/g, ""),
+  whatsappUrl: `https://wa.me/${(process.env.NEXT_PUBLIC_WHATSAPP_VENTAS || "584120000000").replace(/\D/g, "")}`,
+  address: "Venezuela / LATAM",
+  domain: APP_DOMAIN,
+  baseUrl: process.env.NEXT_PUBLIC_APP_URL || `https://${APP_DOMAIN}`,
+  logoUrl: `${process.env.NEXT_PUBLIC_APP_URL || `https://${APP_DOMAIN}`}/icon.png`,
   socials: {
-    instagram: "https://www.instagram.com/tecnosmartvzla",
-    facebook: "https://www.facebook.com/tecnosmartvzla",
+    instagram: "",
+    facebook: "",
   },
   colors: {
-    red: "#c9242b",
-    navy: "#05235b",
-    black: "#111111",
-    gray: "#6e6e6e",
-    border: "#d9d9d9",
+    red: "#2563eb",
+    navy: "#0f172a",
+    black: "#020617",
+    gray: "#64748b",
+    border: "#e2e8f0",
     background: "#f8fafc",
   },
 } as const;
 
-/**
- * Los 4 remitentes oficiales autorizados bajo somostecnosmart.com
- * Cada uno tiene asignada una función de negocio específica y
- * redirige sus respuestas entrantes a tecnosmartvzl@gmail.com vía Cloudflare.
- */
 export const EMAIL_SENDERS = {
-  // 1. Bienvenidas tras primera compra y confirmaciones generales
-  HOLA: `TecnoSmart <hola@${BRAND.domain}>`,
-
-  // 2. Comunicaciones especializadas de flota y servicio satelital Starlink
-  STARLINK: `TecnoSmart Starlink <starlink@${BRAND.domain}>`,
-
-  // 3. Invitaciones de empleados por rol y restablecimiento de claves
-  SOPORTE: `TecnoSmart Soporte <soporte@${BRAND.domain}>`,
-
-  // 4. Campañas comerciales, boletines, catálogo de cámaras y servicios
-  CONTACTO: `TecnoSmart <contacto@${BRAND.domain}>`,
+  HOLA: `Zentra ERP <hola@${BRAND.domain}>`,
+  SOPORTE: `Zentra Soporte <soporte@${BRAND.domain}>`,
+  CONTACTO: `Zentra Ventas <contacto@${BRAND.domain}>`,
 } as const;

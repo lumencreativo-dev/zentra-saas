@@ -30,7 +30,7 @@ export function renderPasswordResetEmail({
       <tr>
         <td align="center" style="padding-bottom: 24px;">
           <p style="margin:0; font-family:'Inter','Roboto',Arial,sans-serif; font-size:14px; line-height:20px; font-weight:600; color:${BRAND.colors.gray};">
-            Portal Operativo Interno &bull; <strong style="color:${BRAND.colors.navy};">TecnoSmart Vzl</strong>
+            Portal Operativo &bull; <strong style="color:${BRAND.colors.navy};">${BRAND.name}</strong>
           </p>
         </td>
       </tr>
@@ -77,8 +77,8 @@ export function renderPasswordResetEmail({
   `;
 
   return renderBaseLayout({
-    title: `Restablecer contraseña — Portal TecnoSmart Vzl`,
-    preheader: `Solicitud de recuperación de contraseña para tu cuenta de empleado en TecnoSmart Vzl.`,
+    title: `Restablecer contraseña — Portal ${BRAND.name}`,
+    preheader: `Solicitud de recuperación de contraseña para tu cuenta en ${BRAND.name}.`,
     bodyContent,
   });
 }

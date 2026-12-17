@@ -49,6 +49,46 @@ interface CuentaPorPagar {
   notas?: string;
 }
 
+interface CuentaPorCobrar {
+  id: string;
+  cliente: string;
+  documento: string;
+  concepto: string;
+  montoUSD: number;
+  montoAbonadoUSD: number;
+  fechaEmision: string;
+  fechaVencimiento: string;
+  cuotas?: number;
+  estado: "pendiente" | "parcial" | "cobrado";
+}
+
+const CXC_DEMO_INICIAL: CuentaPorCobrar[] = [
+  {
+    id: "cxc-1",
+    cliente: "Constructora Valle Alto C.A.",
+    documento: "FAC-2026-014",
+    concepto: "Venta a crédito 3 cuotas — Lote materiales eléctricos",
+    montoUSD: 1240.0,
+    montoAbonadoUSD: 413.33,
+    fechaEmision: "2026-11-15",
+    fechaVencimiento: "2026-12-15",
+    cuotas: 3,
+    estado: "parcial",
+  },
+  {
+    id: "cxc-2",
+    cliente: "Inversiones La Bodega 2026",
+    documento: "FAC-2026-019",
+    concepto: "Factura a crédito 15 días — Equipos de ferretería",
+    montoUSD: 485.5,
+    montoAbonadoUSD: 0,
+    fechaEmision: "2026-11-20",
+    fechaVencimiento: "2026-12-05",
+    cuotas: 1,
+    estado: "pendiente",
+  },
+];
+
 // ── Cuentas Iniciales (Vacías por defecto para configuración real) ─
 const CUENTAS_DEFAULT: CuentaBancaria[] = [];
 
@@ -77,7 +117,38 @@ export default function FinanzasManager() {
   const [cuentas, setCuentas] = useState<CuentaBancaria[]>(CUENTAS_DEFAULT);
   const [movimientos, setMovimientos] = useState<MovimientoFinanciero[]>([]);
   const [cuentasPorPagar, setCuentasPorPagar] = useState<CuentaPorPagar[]>([]);
+  const [cuentasPorCobrar, setCuentasPorCobrar] = useState<CuentaPorCobrar[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("zentra_cxc");
+        if (saved) return JSON.parse(saved);
+      } catch {}
+    }
+    return CXC_DEMO_INICIAL;
+  });
   const [loading, setLoading] = useState(true);
+
+  const handleCobrarCxCTotal = (id: string) => {
+    setCuentasPorCobrar(prev => {
+      const next = prev.map(c => c.id === id ? { ...c, montoAbonadoUSD: c.montoUSD, estado: "cobrado" as const } : c);
+      try { localStorage.setItem("zentra_cxc", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  const handleAbonarCxC = (id: string, abono: number) => {
+    if (!abono || abono <= 0) return;
+    setCuentasPorCobrar(prev => {
+      const next = prev.map(c => {
+        if (c.id !== id) return c;
+        const nuevoAbono = Math.min(c.montoUSD, c.montoAbonadoUSD + abono);
+        const nuevoEstado = nuevoAbono >= c.montoUSD ? "cobrado" as const : "parcial" as const;
+        return { ...c, montoAbonadoUSD: nuevoAbono, estado: nuevoEstado };
+      });
+      try { localStorage.setItem("zentra_cxc", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
 
   // Calculadora Bimoneda Rápida
   const [calcMonto, setCalcMonto] = useState<number>(100);
@@ -85,6 +156,12 @@ export default function FinanzasManager() {
 
   // Modal para Registrar Movimiento
   const [modalMovimiento, setModalMovimiento] = useState(false);
+  const [modalTransf, setModalTransf] = useState(false);
+  const [transfOrigen, setTransfOrigen] = useState("");
+  const [transfDestino, setTransfDestino] = useState("");
+  const [transfMontoUsd, setTransfMontoUsd] = useState<number>(0);
+  const [transfTasa, setTransfTasa] = useState<number>(0);
+  const [transfRef, setTransfRef] = useState("");
   const [movTipo, setMovTipo] = useState<"ingreso" | "egreso">("egreso");
   const [movConcepto, setMovConcepto] = useState("");
   const [movMontoUSD, setMovMontoUSD] = useState<number>(0);
@@ -339,7 +416,7 @@ export default function FinanzasManager() {
             tipo: cuentaTipo,
             moneda: cuentaMoneda,
             saldo: Number(cuentaSaldo) || 0,
-            titular: cuentaTitular.trim() || "TecnoSmart VZL C.A",
+            titular: cuentaTitular.trim() || "Mi Empresa C.A.",
             identificador: cuentaIdentificador.trim() || "Cuenta Operativa",
           };
         }
@@ -355,7 +432,7 @@ export default function FinanzasManager() {
         tipo: cuentaTipo,
         moneda: cuentaMoneda,
         saldo: Number(cuentaSaldo) || 0,
-        titular: cuentaTitular.trim() || "TecnoSmart VZL C.A",
+        titular: cuentaTitular.trim() || "Mi Empresa C.A.",
         identificador: cuentaIdentificador.trim() || "Cuenta Operativa",
       };
       const actualizadas = [...cuentas, nueva];
@@ -436,6 +513,16 @@ export default function FinanzasManager() {
         >
           <Wallet className="w-3.5 h-3.5" />
           <span>Cuentas & Cajas ({cuentas.length})</span>
+        </button>
+
+        <button
+          onClick={() => setTab("cxc")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 ${
+            tab === "cxc" ? "bg-[var(--ts-red)] text-white shadow-md" : "text-[#a5a5b2] hover:bg-[#1a1a22] hover:text-white"
+          }`}
+        >
+          <ArrowDownRight className="w-3.5 h-3.5" />
+          <span>Cuentas por Cobrar ({cuentasPorCobrar.filter(c => c.estado !== "cobrado").length})</span>
         </button>
 
         <button
@@ -725,6 +812,108 @@ export default function FinanzasManager() {
         </div>
       )}
 
+      {/* ── TAB 2.5: CUENTAS POR COBRAR (CxC) ── */}
+      {tab === "cxc" && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-lg font-bold text-white">Cuentas por Cobrar (Cartera de Créditos & Cuotas)</h3>
+              <p className="text-xs text-[#8e8e9c]">Seguimiento de facturas a crédito, planes de cuotas y abonos de clientes</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs">
+                <span className="text-[#8e8e9c] mr-1.5">Por cobrar:</span>
+                <span className="font-mono font-extrabold text-emerald-400">
+                  ${cuentasPorCobrar.reduce((s, c) => s + Math.max(0, c.montoUSD - c.montoAbonadoUSD), 0).toFixed(2)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-[#14141a] border border-[#23232c] rounded-2xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-[#c8c8cf]">
+                <thead className="bg-[#111116] text-[#8e8e9c] uppercase font-bold text-[10px] tracking-wider border-b border-[#23232c]">
+                  <tr>
+                    <th className="py-3 px-4">Cliente</th>
+                    <th className="py-3 px-4">Documento</th>
+                    <th className="py-3 px-4">Concepto / Plan</th>
+                    <th className="py-3 px-4">Vencimiento</th>
+                    <th className="py-3 px-4 text-right">Total</th>
+                    <th className="py-3 px-4 text-right">Abonado</th>
+                    <th className="py-3 px-4 text-right">Saldo Pendiente</th>
+                    <th className="py-3 px-4 text-center">Estado</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#20202a]">
+                  {cuentasPorCobrar.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-12 text-center text-[#8e8e9c]">
+                        <CheckCircle2 className="w-8 h-8 mx-auto mb-2 opacity-30 text-emerald-400" />
+                        <p className="font-bold text-white text-sm">No hay cuentas por cobrar pendientes</p>
+                      </td>
+                    </tr>
+                  ) : (
+                    cuentasPorCobrar.map(c => {
+                      const pendiente = Math.max(0, c.montoUSD - c.montoAbonadoUSD);
+                      return (
+                        <tr key={c.id} className="hover:bg-[#191922] transition-colors">
+                          <td className="py-3.5 px-4 font-bold text-white">{c.cliente}</td>
+                          <td className="py-3.5 px-4 font-mono text-cyan-400 font-bold">{c.documento}</td>
+                          <td className="py-3.5 px-4 text-[#a5a5b2] max-w-xs truncate">
+                            {c.concepto}
+                            {c.cuotas && c.cuotas > 1 && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 text-[10px] font-bold">
+                                {c.cuotas} cuotas
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 font-mono text-[#8e8e9c]">{c.fechaVencimiento}</td>
+                          <td className="py-3.5 px-4 text-right font-mono font-bold text-white">${c.montoUSD.toFixed(2)}</td>
+                          <td className="py-3.5 px-4 text-right font-mono text-emerald-400">${c.montoAbonadoUSD.toFixed(2)}</td>
+                          <td className="py-3.5 px-4 text-right font-mono font-bold text-amber-400">${pendiente.toFixed(2)}</td>
+                          <td className="py-3.5 px-4 text-center">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              c.estado === "cobrado" ? "bg-emerald-950/40 text-emerald-400" :
+                              c.estado === "parcial" ? "bg-amber-950/40 text-amber-400" :
+                              "bg-red-950/40 text-[var(--ts-red)]"
+                            }`}>
+                              {c.estado}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                            {c.estado !== "cobrado" && (
+                              <>
+                                <button
+                                  onClick={() => {
+                                    const valStr = prompt(`Monto del abono en USD para ${c.documento} (Pendiente: $${pendiente.toFixed(2)}):`, c.cuotas && c.cuotas > 1 ? (c.montoUSD / c.cuotas).toFixed(2) : pendiente.toFixed(2));
+                                    if (valStr) handleAbonarCxC(c.id, parseFloat(valStr));
+                                  }}
+                                  className="px-2.5 py-1.5 bg-blue-600/20 hover:bg-blue-600/40 text-blue-400 border border-blue-600/40 rounded-lg text-xs font-bold transition-all"
+                                >
+                                  Abonar
+                                </button>
+                                <button
+                                  onClick={() => handleCobrarCxCTotal(c.id)}
+                                  className="px-2.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-400 border border-emerald-600/40 rounded-lg text-xs font-bold transition-all"
+                                >
+                                  Liquidar
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── TAB 3: CUENTAS POR PAGAR (CxP) ── */}
       {tab === "cxp" && (
         <div className="space-y-6">
@@ -821,13 +1010,22 @@ export default function FinanzasManager() {
               <h3 className="text-lg font-bold text-white">Libro de Ingresos y Egresos</h3>
               <p className="text-xs text-[#8e8e9c]">Historial auditable de transacciones y pagos registrados</p>
             </div>
-            <button
-              onClick={() => setModalMovimiento(true)}
-              className="inline-flex items-center gap-2 bg-[var(--ts-red)] hover:bg-red-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-md transition-all self-start sm:self-auto"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Registrar Movimiento</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <button
+                onClick={() => setModalTransf(true)}
+                className="inline-flex items-center gap-2 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-400 text-xs font-bold px-3.5 py-2.5 rounded-xl transition-all"
+              >
+                <ArrowLeftRight className="w-4 h-4" />
+                <span>Transferir / Cambiar Divisa</span>
+              </button>
+              <button
+                onClick={() => setModalMovimiento(true)}
+                className="inline-flex items-center gap-2 bg-[var(--ts-red)] hover:bg-red-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-md transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Registrar Movimiento</span>
+              </button>
+            </div>
           </div>
 
           <div className="bg-[#14141a] border border-[#23232c] rounded-2xl overflow-hidden shadow-xl">
@@ -842,12 +1040,13 @@ export default function FinanzasManager() {
                     <th className="py-3 px-4">Ref.</th>
                     <th className="py-3 px-4 text-right">Monto ($)</th>
                     <th className="py-3 px-4 text-right">Monto (Bs)</th>
+                    <th className="py-3 px-4 text-center">Conciliación</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#20202a]">
                   {movimientos.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-[#8e8e9c]">
+                      <td colSpan={8} className="py-12 text-center text-[#8e8e9c]">
                         <Clock className="w-8 h-8 mx-auto mb-2 opacity-30" />
                         <p className="font-bold text-white text-sm">No hay movimientos registrados</p>
                         <p className="text-xs mt-1">Usa "+ Registrar Movimiento" para ingresar cobros, egresos o transferencias reales.</p>
@@ -876,12 +1075,144 @@ export default function FinanzasManager() {
                       <td className="py-3.5 px-4 text-right font-mono text-[#8e8e9c]">
                         Bs. {m.montoVES.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
+                      <td className="py-3.5 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMovimientos((prev) =>
+                              prev.map((x) =>
+                                x.id === m.id
+                                  ? { ...x, estado: x.estado === "conciliado" ? "pendiente" : "conciliado" }
+                                  : x
+                              )
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase border ${
+                            m.estado === "conciliado"
+                              ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-400"
+                              : "bg-amber-500/15 border-amber-500/30 text-amber-400"
+                          }`}
+                        >
+                          {m.estado === "conciliado" ? "Conciliado" : "Pendiente"}
+                        </button>
+                      </td>
                     </tr>
                   )))}
                 </tbody>
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ── MODAL: TRANSFERENCIA / CAMBIO DE DIVISA ── */}
+      {modalTransf && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setModalTransf(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!transfOrigen || !transfDestino || transfMontoUsd <= 0) return;
+              const tasaUsar = transfTasa > 0 ? transfTasa : 36.5;
+              const nuevoMov: MovimientoFinanciero = {
+                id: `mov-${Date.now()}`,
+                fecha: new Date().toISOString().slice(0, 10),
+                tipo: "transferencia",
+                categoria: "otro",
+                concepto: `Transferencia / Cambio (${transfOrigen} → ${transfDestino})`,
+                montoUSD: transfMontoUsd,
+                montoVES: transfMontoUsd * tasaUsar,
+                cuentaId: transfOrigen,
+                referencia: transfRef || "INT-TR",
+                estado: "conciliado",
+              };
+              setMovimientos((prev) => [nuevoMov, ...prev]);
+              setCuentas((prev) =>
+                prev.map((c) => {
+                  if (c.id === transfOrigen) return { ...c, saldo: Math.max(0, c.saldo - (c.moneda === "VES" ? transfMontoUsd * tasaUsar : transfMontoUsd)) };
+                  if (c.id === transfDestino) return { ...c, saldo: c.saldo + (c.moneda === "VES" ? transfMontoUsd * tasaUsar : transfMontoUsd) };
+                  return c;
+                })
+              );
+              setModalTransf(false);
+              setTransfMontoUsd(0);
+              setTransfRef("");
+            }}
+            className="bg-[#14141a] border border-[#2d2d3a] rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#23232c] pb-3">
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <ArrowLeftRight className="w-4 h-4 text-blue-400" />
+                Transferencia entre Cuentas / Cambio Divisa
+              </h3>
+              <button type="button" onClick={() => setModalTransf(false)} className="text-[#8e8e9c] hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#8e8e9c] mb-1">Cuenta Origen *</label>
+                <select
+                  required
+                  value={transfOrigen}
+                  onChange={(e) => setTransfOrigen(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-xl bg-[#111116] border border-[#2d2d3a] text-white"
+                >
+                  <option value="">Seleccionar...</option>
+                  {cuentas.map((c) => <option key={c.id} value={c.id}>{c.nombre} ({c.moneda})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#8e8e9c] mb-1">Cuenta Destino *</label>
+                <select
+                  required
+                  value={transfDestino}
+                  onChange={(e) => setTransfDestino(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-xl bg-[#111116] border border-[#2d2d3a] text-white"
+                >
+                  <option value="">Seleccionar...</option>
+                  {cuentas.map((c) => <option key={c.id} value={c.id}>{c.nombre} ({c.moneda})</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#8e8e9c] mb-1">Monto USD *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={transfMontoUsd || ""}
+                  onChange={(e) => setTransfMontoUsd(parseFloat(e.target.value) || 0)}
+                  className="w-full h-9 px-3 rounded-xl bg-[#111116] border border-[#2d2d3a] text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#8e8e9c] mb-1">Tasa Bs/USD (opcional)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={transfTasa || ""}
+                  onChange={(e) => setTransfTasa(parseFloat(e.target.value) || 0)}
+                  placeholder="36.50"
+                  className="w-full h-9 px-3 rounded-xl bg-[#111116] border border-[#2d2d3a] text-white font-mono"
+                />
+              </div>
+            </div>
+            <input
+              type="text"
+              value={transfRef}
+              onChange={(e) => setTransfRef(e.target.value)}
+              placeholder="Referencia bancaria (opcional)"
+              className="w-full h-9 px-3 rounded-xl bg-[#111116] border border-[#2d2d3a] text-xs text-white"
+            />
+            <button type="submit" className="w-full h-10 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">
+              Ejecutar Transferencia
+            </button>
+          </form>
         </div>
       )}
 
@@ -1155,7 +1486,7 @@ export default function FinanzasManager() {
                 <label className="block text-[10px] font-bold text-[#8e8e9c] uppercase mb-1">Titular de la Cuenta</label>
                 <input
                   type="text"
-                  placeholder="Ej. TecnoSmart VZL C.A"
+                  placeholder="Ej. Mi Empresa C.A."
                   value={cuentaTitular}
                   onChange={(e) => setCuentaTitular(e.target.value)}
                   className="w-full bg-[#1b1b24] border border-[#2e2e3e] rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[var(--ts-red)]"
@@ -1166,7 +1497,7 @@ export default function FinanzasManager() {
                 <label className="block text-[10px] font-bold text-[#8e8e9c] uppercase mb-1">Identificador / Teléfono / Correo / Nº Cuenta</label>
                 <input
                   type="text"
-                  placeholder="Ej. 0412-2789273 o finanzas@somostecnosmart.com"
+                  placeholder="Ej. 0412-0000000 o finanzas@miempresa.com"
                   value={cuentaIdentificador}
                   onChange={(e) => setCuentaIdentificador(e.target.value)}
                   className="w-full bg-[#1b1b24] border border-[#2e2e3e] rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[var(--ts-red)] font-mono"

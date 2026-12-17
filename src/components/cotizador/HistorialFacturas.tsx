@@ -3,12 +3,13 @@
 import { useState, useEffect, useMemo } from "react";
 import {
   Search, Trash2, AlertTriangle, Lock, CheckCircle,
-  X, FileText, Download, XCircle, AlertCircle, Wrench
+  X, FileText, Download, XCircle, AlertCircle, RotateCcw
 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { formatUSD, formatFecha } from "@/lib/utils";
-
-const ADMIN_PASSWORD = "tecnosmart.123";
+import { isDemoMode, DEMO_FACTURAS } from "@/lib/demoData";
+import { useEmpresa } from "@/hooks/useEmpresa";
+import * as XLSX from "xlsx";
 
 type Factura = any;
 
@@ -29,6 +30,7 @@ const EstadoBadge = ({ estado }: { estado: string }) => {
 };
 
 export default function HistorialFacturas() {
+  const { empresa } = useEmpresa();
   const [facturas, setFacturas]       = useState<Factura[]>([]);
   const [loading, setLoading]         = useState(true);
   const [query, setQuery]             = useState("");
@@ -56,8 +58,33 @@ export default function HistorialFacturas() {
   // Re-descargar PDF
   const [regenerando, setRegenerando] = useState(false);
 
+  // Devolución parcial
+  const [devolviendoModal, setDevolviendoModal] = useState(false);
+  const [devolucionCantidades, setDevolucionCantidades] = useState<Record<string, number>>({});
+  const [motivoDevolucion, setMotivoDevolucion] = useState("");
+  const [procesandoDevolucion, setProcesandoDevolucion] = useState(false);
+
   const cargarFacturas = async () => {
     setLoading(true);
+    if (isDemoMode()) {
+      setFacturas(
+        DEMO_FACTURAS.map((f) => ({
+          ...f,
+          estado: "activa",
+          total: f.total_usd,
+          cotizaciones: {
+            id: f.id,
+            numero_cotizacion: f.numero_factura,
+            total: f.total_usd,
+            tasa_bcv: f.tasa_bcv,
+            subtotal: f.total_usd,
+            clientes: { empresa: f.cliente_nombre, rif_cedula: f.cliente_rif },
+          },
+        })) as any
+      );
+      setLoading(false);
+      return;
+    }
     const { data } = await supabase
       .from("facturas")
       .select(`
@@ -73,8 +100,24 @@ export default function HistorialFacturas() {
     setLoading(false);
   };
 
-  const cargarDetalles = async (facturaId: string) => {
+  const cargarDetalles = async (facturaId: string, facturaObj?: Factura) => {
     setLoadingDetalles(true);
+    if (isDemoMode()) {
+      const demoItems = Array.isArray(facturaObj?.items) && facturaObj.items.length > 0
+        ? facturaObj.items.map((it: any, idx: number) => ({
+            id: `demo-det-${idx}`,
+            producto_id: it.producto_id || `demo-prod-${idx}`,
+            descripcion: it.nombre || it.descripcion || "Producto",
+            cantidad: Number(it.cantidad || 1),
+            precio_unitario: Number(it.precio_usd || it.precio_unitario || 0),
+          }))
+        : [
+            { id: "demo-det-1", producto_id: "demo-p1", descripcion: "Producto Facturado (Demo)", cantidad: 2, precio_unitario: Number(facturaObj?.total || 100) / 2 },
+          ];
+      setDetalles(demoItems);
+      setLoadingDetalles(false);
+      return;
+    }
     const { data } = await supabase
       .from("factura_detalles")
       .select("*")
@@ -89,7 +132,92 @@ export default function HistorialFacturas() {
   const abrirDetalle = (f: Factura) => {
     setSelected(f);
     setDetalles([]);
-    cargarDetalles(f.id);
+    cargarDetalles(f.id, f);
+  };
+
+  const handleConfirmarDevolucion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected || !motivoDevolucion.trim()) return;
+    const itemsDevueltos = detalles
+      .map((d) => ({ ...d, cantDev: Number(devolucionCantidades[d.id] || 0) }))
+      .filter((d) => d.cantDev > 0);
+    if (itemsDevueltos.length === 0) return;
+
+    setProcesandoDevolucion(true);
+    const totalDevueltoUsd = itemsDevueltos.reduce(
+      (s, it) => s + it.cantDev * Number(it.precio_unitario || 0),
+      0
+    );
+
+    try {
+      if (!isDemoMode()) {
+        for (const it of itemsDevueltos) {
+          if (it.producto_id) {
+            const { data: prod } = await supabase
+              .from("productos")
+              .select("stock")
+              .eq("id", it.producto_id)
+              .maybeSingle();
+            const stockAnt = Number(prod?.stock || 0);
+            const stockNuevo = stockAnt + it.cantDev;
+            await supabase.from("productos").update({ stock: stockNuevo }).eq("id", it.producto_id);
+            await supabase.from("kardex_movimientos").insert([{
+              producto_id: it.producto_id,
+              tipo: "entrada_devolucion",
+              cantidad: it.cantDev,
+              stock_anterior: stockAnt,
+              stock_nuevo: stockNuevo,
+              referencia: selected.numero_factura,
+              notas: `Devolución parcial: ${motivoDevolucion.trim()}`,
+            }]);
+          }
+        }
+        await supabase
+          .from("facturas")
+          .update({ estado: "devolucion_parcial" })
+          .eq("id", selected.id);
+      }
+
+      // Actualizar CxC o Log de Caja si aplica
+      try {
+        const cxcRaw = localStorage.getItem("zentra_cxc");
+        if (cxcRaw) {
+          const cxcList = JSON.parse(cxcRaw);
+          const nextCxc = cxcList.map((c: any) => {
+            if (c.documento !== selected.numero_factura) return c;
+            const nuevoTotal = Math.max(0, Number(c.montoUSD || 0) - totalDevueltoUsd);
+            return {
+              ...c,
+              montoUSD: nuevoTotal,
+              estado: c.montoAbonadoUSD >= nuevoTotal ? "cobrado" : c.estado,
+            };
+          });
+          localStorage.setItem("zentra_cxc", JSON.stringify(nextCxc));
+        }
+
+        const logRaw = JSON.parse(localStorage.getItem("zentra_pos_cajas_log") || "[]");
+        logRaw.unshift({
+          cajero_id: "devolucion",
+          cajero_nombre: "Nota de Crédito",
+          caja_nombre: "Devolución",
+          numero_factura: `NC-${selected.numero_factura}`,
+          metodo_pago: "devolucion_parcial",
+          total_usd: -totalDevueltoUsd,
+          fecha: new Date().toISOString(),
+        });
+        localStorage.setItem("zentra_pos_cajas_log", JSON.stringify(logRaw.slice(0, 200)));
+      } catch {}
+
+      setFacturas((prev) =>
+        prev.map((f) => (f.id === selected.id ? { ...f, estado: "devolucion_parcial" } : f))
+      );
+      setSelected((prev: any) => (prev ? { ...prev, estado: "devolucion_parcial" } : prev));
+      setDevolviendoModal(false);
+      setDevolucionCantidades({});
+      setMotivoDevolucion("");
+    } finally {
+      setProcesandoDevolucion(false);
+    }
   };
 
   // ── Filtrado ──────────────────────────────────────────────
@@ -107,7 +235,8 @@ export default function HistorialFacturas() {
 
   // ── Eliminar definitivo ───────────────────────────────────
   const handleDelete = async () => {
-    if (password !== ADMIN_PASSWORD) { setPwError(true); setTimeout(() => setPwError(false), 2000); return; }
+    const pinValido = empresa.supervisor_pin || "1234";
+    if (password !== pinValido) { setPwError(true); setTimeout(() => setPwError(false), 2000); return; }
     setDeleting(true);
     await supabase.from("facturas").delete().eq("id", deletingId!);
     setFacturas(prev => prev.filter(f => f.id !== deletingId));
@@ -117,17 +246,56 @@ export default function HistorialFacturas() {
     setDeleting(false);
   };
 
-  // ── Anular factura (Nota de Crédito) ─────────────────────
+  // ── Anular factura (Nota de Crédito + Reintegro de Stock) ─
   const handleAnular = async () => {
-    if (pwAnular !== ADMIN_PASSWORD) { setPwAnularError(true); setTimeout(() => setPwAnularError(false), 2000); return; }
     if (!motivoAnulacion.trim()) return;
     setAnulando(true);
+
+    if (isDemoMode()) {
+      setFacturas(prev => prev.map(f => f.id === anulandoId ? { ...f, estado: "anulada", motivo_anulacion: motivoAnulacion } : f));
+      if (selected?.id === anulandoId) setSelected((prev: Factura | null) => prev ? { ...prev, estado: "anulada", motivo_anulacion: motivoAnulacion } : prev);
+      setAnularSuccess(true);
+      setTimeout(() => { setAnulandoId(null); setPwAnular(""); setMotivoAnulacion(""); setAnularSuccess(false); }, 1200);
+      setAnulando(false);
+      return;
+    }
+
     const { error } = await supabase.from("facturas").update({
       estado: "anulada",
       motivo_anulacion: motivoAnulacion,
       anulada_at: new Date().toISOString(),
     }).eq("id", anulandoId!);
+
     if (!error) {
+      const facObj = facturas.find(f => f.id === anulandoId);
+      // Registrar Nota de Crédito y reintegrar stock si hay ítems asociados
+      await supabase.from("notas_credito").insert([{
+        factura_id: anulandoId,
+        numero: `NC-${Date.now().toString().slice(-6)}`,
+        motivo: motivoAnulacion,
+        items: facObj?.items || [],
+        total_usd: Number(facObj?.total_usd || facObj?.subtotal_usd || 0),
+      }]);
+
+      if (Array.isArray(facObj?.items)) {
+        for (const it of facObj.items) {
+          if (!it.producto_id || !it.cantidad) continue;
+          const { data: prod } = await supabase.from("productos").select("stock").eq("id", it.producto_id).maybeSingle();
+          const stockAnt = Number(prod?.stock || 0);
+          const stockNuevo = stockAnt + Number(it.cantidad);
+          await supabase.from("productos").update({ stock: stockNuevo }).eq("id", it.producto_id);
+          await supabase.from("kardex_movimientos").insert([{
+            producto_id: it.producto_id,
+            tipo: "devolucion",
+            cantidad: Number(it.cantidad),
+            stock_anterior: stockAnt,
+            stock_nuevo: stockNuevo,
+            referencia: `NC Anulación ${facObj.numero_factura || anulandoId}`,
+            notas: motivoAnulacion,
+          }]);
+        }
+      }
+
       setFacturas(prev => prev.map(f => f.id === anulandoId ? { ...f, estado: "anulada", motivo_anulacion: motivoAnulacion } : f));
       if (selected?.id === anulandoId) setSelected((prev: Factura | null) => prev ? { ...prev, estado: "anulada", motivo_anulacion: motivoAnulacion } : prev);
       setAnularSuccess(true);
@@ -235,9 +403,31 @@ export default function HistorialFacturas() {
              </p>
           )}
         </div>
-        <div className="bg-[var(--ts-surface)] rounded-xl border border-[var(--ts-border)] p-4 text-center col-span-2 sm:col-span-1">
+        <div className="bg-[var(--ts-surface)] rounded-xl border border-[var(--ts-border)] p-4 text-center col-span-2 sm:col-span-1 flex flex-col items-center justify-center gap-1.5">
           <p className="text-2xl font-extrabold text-red-600">{facturas.filter(f => f.estado === "anulada").length}</p>
-          <p className="text-xs text-[var(--ts-text-muted)] font-medium mt-0.5">Anuladas</p>
+          <p className="text-xs text-[var(--ts-text-muted)] font-medium">Anuladas</p>
+          <button
+            type="button"
+            onClick={() => {
+              const rows = facturas.map((f) => ({
+                Numero: f.numero_factura,
+                Control: f.numero_control || "",
+                Cliente: f.cliente_nombre || f.cotizaciones?.clientes?.empresa || "Cliente",
+                RIF: f.cliente_rif || f.cotizaciones?.clientes?.rif_cedula || "",
+                Estado: f.estado,
+                Total_USD: Number(f.total_usd || f.subtotal_usd || f.cotizaciones?.total || 0),
+                Total_Bs: Number(f.total_bs || 0),
+                Fecha: f.created_at ? new Date(f.created_at).toLocaleDateString("es-VE") : "",
+              }));
+              const ws = XLSX.utils.json_to_sheet(rows);
+              const wb = XLSX.utils.book_new();
+              XLSX.utils.book_append_sheet(wb, ws, "LibroVentas");
+              XLSX.writeFile(wb, `Libro_Ventas_Zentra_${new Date().toISOString().slice(0, 10)}.xlsx`);
+            }}
+            className="mt-1 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold"
+          >
+            Exportar Libro Excel
+          </button>
         </div>
       </div>
 
@@ -506,16 +696,6 @@ export default function HistorialFacturas() {
 
             {/* Acciones del drawer */}
             <div className="p-5 border-t border-[var(--ts-border)] space-y-2">
-              {selected.estado !== "anulada" && (
-                <a
-                  href={`/ordenes?factura_id=${selected.id}`}
-                  className="w-full flex items-center justify-center gap-2 bg-[var(--ts-red)] hover:bg-red-700 text-white text-sm font-bold py-2.5 rounded-xl transition-colors shadow-xs"
-                >
-                  <Wrench className="w-4 h-4" />
-                  Generar Orden de Trabajo (OT)
-                </a>
-              )}
-
               <button
                 onClick={() => handleRedescargar(selected)}
                 disabled={regenerando}
@@ -526,13 +706,27 @@ export default function HistorialFacturas() {
               </button>
 
               {selected.estado !== "anulada" && (
-                <button
-                  onClick={() => { setAnulandoId(selected.id); setMotivoAnulacion(""); setPwAnular(""); }}
-                  className="w-full flex items-center justify-center gap-2 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-bold py-2.5 rounded-xl border border-red-200 transition-colors"
-                >
-                  <XCircle className="w-4 h-4" />
-                  Anular Factura (Nota de Crédito)
-                </button>
+                <>
+                  <button
+                    onClick={() => {
+                      setDevolucionCantidades({});
+                      setMotivoDevolucion("");
+                      setDevolviendoModal(true);
+                    }}
+                    disabled={detalles.length === 0}
+                    className="w-full flex items-center justify-center gap-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 text-sm font-bold py-2.5 rounded-xl border border-amber-500/30 transition-colors disabled:opacity-40"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    Devolución Parcial (Reingresar Stock)
+                  </button>
+                  <button
+                    onClick={() => { setAnulandoId(selected.id); setMotivoAnulacion(""); setPwAnular(""); }}
+                    className="w-full flex items-center justify-center gap-2 bg-red-50 hover:bg-red-100 text-red-700 text-sm font-bold py-2.5 rounded-xl border border-red-200 transition-colors"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    Anular Factura (Nota de Crédito)
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -639,7 +833,7 @@ export default function HistorialFacturas() {
                   <button onClick={() => setAnulandoId(null)} className="flex-1 py-2.5 text-sm font-semibold border border-[var(--ts-border)] rounded-xl hover:bg-[var(--ts-bg)]">Cancelar</button>
                   <button
                     onClick={handleAnular}
-                    disabled={anulando || !motivoAnulacion.trim() || !pwAnular}
+                    disabled={anulando || !motivoAnulacion.trim()}
                     className="flex-1 py-2.5 text-sm font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-[var(--ts-text-primary)] rounded-xl"
                   >
                     {anulando ? "Anulando..." : "Anular Factura"}
@@ -648,6 +842,114 @@ export default function HistorialFacturas() {
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ── Modal Devolución Parcial ── */}
+      {devolviendoModal && selected && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDevolviendoModal(false)}
+        >
+          <form
+            onSubmit={handleConfirmarDevolucion}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ts-border)] pb-3">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-5 h-5 text-amber-400" />
+                <div>
+                  <h3 className="text-sm font-extrabold text-[var(--ts-text-primary)]">
+                    Devolución Parcial — {selected.numero_factura}
+                  </h3>
+                  <p className="text-[11px] text-[var(--ts-text-muted)]">
+                    Selecciona las unidades que regresan al inventario
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setDevolviendoModal(false)}>
+                <X className="w-4 h-4 text-[var(--ts-text-muted)]" />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-56 overflow-y-auto">
+              {detalles.map((d) => {
+                const maxCant = Number(d.cantidad || 1);
+                const cantDev = Number(devolucionCantidades[d.id] || 0);
+                return (
+                  <div
+                    key={d.id}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-[var(--ts-text-primary)] truncate">{d.descripcion}</p>
+                      <p className="text-[11px] text-[var(--ts-text-muted)]">
+                        Facturado: {maxCant} · ${Number(d.precio_unitario || 0).toFixed(2)} c/u
+                      </p>
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      max={maxCant}
+                      value={cantDev}
+                      onChange={(e) =>
+                        setDevolucionCantidades((prev) => ({
+                          ...prev,
+                          [d.id]: Math.min(maxCant, Math.max(0, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="w-16 h-8 px-2 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] text-center font-bold"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[var(--ts-text-secondary)] mb-1">
+                Motivo de la devolución *
+              </label>
+              <input
+                type="text"
+                required
+                value={motivoDevolucion}
+                onChange={(e) => setMotivoDevolucion(e.target.value)}
+                placeholder="Ej: Producto defectuoso, cambio de medida..."
+                className="w-full h-9 px-3 rounded-lg bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-xs"
+              />
+            </div>
+
+            <div className="flex justify-between items-center pt-2 border-t border-[var(--ts-border)] text-xs">
+              <span className="text-[var(--ts-text-muted)]">Monto a acreditar / reintegrar:</span>
+              <span className="font-black text-amber-400 text-sm">
+                $
+                {detalles
+                  .reduce(
+                    (s, d) => s + Number(devolucionCantidades[d.id] || 0) * Number(d.precio_unitario || 0),
+                    0
+                  )
+                  .toFixed(2)}
+              </span>
+            </div>
+
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setDevolviendoModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border border-[var(--ts-border)]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={procesandoDevolucion || !motivoDevolucion.trim()}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {procesandoDevolucion ? "Procesando..." : "Confirmar Devolución"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

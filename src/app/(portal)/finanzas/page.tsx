@@ -4,7 +4,7 @@ import ProtectedView from "@/components/cotizador/ProtectedView";
 import FinanzasManager from "@/components/cotizador/FinanzasManager";
 
 export const metadata: Metadata = {
-  title: "Finanzas & Tesorería | TecnoSmart VZL",
+  title: "Finanzas & Tesorería | Zentra",
 };
 
 export default function FinanzasPage() {

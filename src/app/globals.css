@@ -1,69 +1,114 @@
 @import "tailwindcss";
 
-/* ── TecnoSmart Design System ─────────────────────────────── */
+/* ── Zentra Design System ─────────────────────────────────── */
 @theme {
   /* Colores de marca */
-  --color-brand-red:     #c9242b;
-  --color-brand-black:   #111111;
-  --color-brand-gray:    #6e6e6e;
-  --color-brand-navy:    #05235b;
-  --color-brand-light:   #d9d9d9;
-  --color-brand-surface: #f8fafc;
+  --color-zentra-primary: #2563eb;
+  --color-zentra-indigo:  #4f46e5;
+  --color-zentra-cyan:    #0ea5e9;
+  --color-zentra-slate:   #0f172a;
+  --color-zentra-surface: #f8fafc;
 
   /* Tipografía */
-  --font-family-sans: "Inter", "Roboto", "Montserrat", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-plus-jakarta), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-family-sans: var(--font-sans);
 }
 
-/* ── CSS Variables para Dark/Light Mode ───────────────────── */
+/* ── CSS Variables para Light / Dark Mode ─────────────────── */
 :root {
+  /* Marca */
+  --zentra-primary:        #2563eb;
+  --zentra-primary-hover:  #1d4ed8;
+  --zentra-primary-subtle: rgba(37, 99, 235, 0.08);
+  --zentra-indigo:         #4f46e5;
+
+  /* Semánticos ERP */
+  --zentra-success:        #10b981;
+  --zentra-success-subtle: rgba(16, 185, 129, 0.10);
+  --zentra-warning:        #f59e0b;
+  --zentra-warning-subtle: rgba(245, 158, 11, 0.12);
+  --zentra-danger:         #ef4444;
+  --zentra-danger-subtle:  rgba(239, 68, 68, 0.10);
+  --zentra-currency:       #0ea5e9;
+  --zentra-currency-subtle:rgba(14, 165, 233, 0.10);
+
   /* Superficies */
-  --ts-bg:             #f0f2f5;
-  --ts-surface:        #ffffff;
-  --ts-surface-2:      #f5f7fa;
-  --ts-surface-raised: #111827;  /* para banners de page header */
-  --ts-border:         #e2e6ea;
-  --ts-border-2:       #edf0f2;
+  --zentra-bg:             #f8fafc;
+  --zentra-surface:        #ffffff;
+  --zentra-surface-2:      #f1f5f9;
+  --zentra-surface-raised: #0f172a;
+  --zentra-border:         #e2e8f0;
+  --zentra-border-2:       #edf2f7;
 
   /* Texto */
-  --ts-text-primary:   #111111;
-  --ts-text-secondary: #6e6e6e;
-  --ts-text-muted:     #424242;
-  --ts-text-on-dark:   #ffffff;
+  --zentra-text-primary:   #0f172a;
+  --zentra-text-secondary: #475569;
+  --zentra-text-muted:     #64748b;
+  --zentra-text-on-dark:   #ffffff;
 
-  /* Acciones */
-  --ts-red:         #c9242b;
-  --ts-red-hover:   #b01f25;
-  --ts-red-subtle:  rgba(179, 0, 9, 0.08);
+  /* Radios y Sombras */
+  --zentra-radius:         16px;
+  --zentra-radius-sm:      10px;
+  --zentra-radius-lg:      24px;
+  --zentra-shadow:         0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 16px rgba(15, 23, 42, 0.04);
+  --zentra-shadow-lg:      0 10px 32px rgba(15, 23, 42, 0.10);
 
-  /* Radio de esquinas (estilo Rial) */
-  --ts-radius:      16px;
-  --ts-radius-sm:   10px;
-  --ts-radius-lg:   24px;
-
-  /* Sombras */
-  --ts-shadow:      0 1px 4px rgba(0,0,0,0.06), 0 4px 16px rgba(0,0,0,0.04);
-  --ts-shadow-lg:   0 8px 32px rgba(0,0,0,0.10);
+  /* Compatibilidad con tokens heredados (--ts-*) */
+  --ts-bg:             var(--zentra-bg);
+  --ts-surface:        var(--zentra-surface);
+  --ts-surface-2:      var(--zentra-surface-2);
+  --ts-surface-raised: var(--zentra-surface-raised);
+  --ts-border:         var(--zentra-border);
+  --ts-border-2:       var(--zentra-border-2);
+  --ts-text-primary:   var(--zentra-text-primary);
+  --ts-text-secondary: var(--zentra-text-secondary);
+  --ts-text-muted:     var(--zentra-text-muted);
+  --ts-text-on-dark:   var(--zentra-text-on-dark);
+  --ts-red:            var(--zentra-primary);
+  --ts-red-hover:      var(--zentra-primary-hover);
+  --ts-red-subtle:     var(--zentra-primary-subtle);
+  --ts-radius:         var(--zentra-radius);
+  --ts-radius-sm:      var(--zentra-radius-sm);
+  --ts-radius-lg:      var(--zentra-radius-lg);
+  --ts-shadow:         var(--zentra-shadow);
+  --ts-shadow-lg:      var(--zentra-shadow-lg);
 }
 
 .dark {
-  --ts-bg:             #0a0a0a;
-  --ts-surface:        #151515;
-  --ts-surface-2:      #191919;
-  --ts-surface-raised: #0d0d0d;  /* en dark, banners son casi negros */
-  --ts-border:         #2a2a2a;
-  --ts-border-2:       #222222;
+  /* Marca */
+  --zentra-primary:        #3b82f6;
+  --zentra-primary-hover:  #60a5fa;
+  --zentra-primary-subtle: rgba(59, 130, 246, 0.14);
+  --zentra-indigo:         #6366f1;
 
-  --ts-text-primary:   #f2f2f2;
-  --ts-text-secondary: #c8c9c8;
-  --ts-text-muted:     #797979;
-  --ts-text-on-dark:   #f2f2f2;
+  /* Semánticos ERP */
+  --zentra-success:        #34d399;
+  --zentra-success-subtle: rgba(52, 211, 153, 0.14);
+  --zentra-warning:        #fbbf24;
+  --zentra-warning-subtle: rgba(251, 191, 36, 0.14);
+  --zentra-danger:         #f87171;
+  --zentra-danger-subtle:  rgba(248, 113, 113, 0.14);
+  --zentra-currency:       #38bdf8;
+  --zentra-currency-subtle:rgba(56, 189, 248, 0.14);
 
-  --ts-red:         #e03535;
-  --ts-red-hover:   #c9242b;
-  --ts-red-subtle:  rgba(224, 53, 53, 0.15);
+  /* Superficies */
+  --zentra-bg:             #090d16;
+  --zentra-surface:        #111827;
+  --zentra-surface-2:      #1e293b;
+  --zentra-surface-raised: #05080f;
+  --zentra-border:         #1f2937;
+  --zentra-border-2:       #293548;
 
-  --ts-shadow:      0 1px 4px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.25);
-  --ts-shadow-lg:   0 8px 32px rgba(0,0,0,0.5);
+  /* Texto */
+  --zentra-text-primary:   #f8fafc;
+  --zentra-text-secondary: #94a3b8;
+  --zentra-text-muted:     #64748b;
+  --zentra-text-on-dark:   #f8fafc;
+
+  /* Sombras */
+  --zentra-shadow:         0 1px 4px rgba(0, 0, 0, 0.45), 0 4px 16px rgba(0, 0, 0, 0.28);
+  --zentra-shadow-lg:      0 10px 36px rgba(0, 0, 0, 0.55);
 }
 
 @layer base {
@@ -71,9 +116,9 @@
     scroll-behavior: smooth;
   }
   body {
-    color: var(--ts-text-primary);
-    background: var(--ts-bg);
-    font-family: var(--font-family-sans);
+    color: var(--zentra-text-primary);
+    background: var(--zentra-bg);
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     transition: background-color 0.2s ease, color 0.2s ease;
@@ -85,38 +130,50 @@
     text-wrap: balance;
   }
 
-  /* Clases de utilidad para el sistema de temas */
-  .ts-surface    { background: var(--ts-surface); border: 1px solid var(--ts-border); }
-  .ts-surface-2  { background: var(--ts-surface-2); }
-  .ts-text       { color: var(--ts-text-primary); }
-  .ts-text-muted { color: var(--ts-text-secondary); }
-  .ts-border     { border-color: var(--ts-border); }
-  .ts-radius     { border-radius: var(--ts-radius); }
-  .ts-shadow     { box-shadow: var(--ts-shadow); }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
 
-  /* Sprint 8: Clases de formulario reutilizables */
+  /* Utilidades del sistema de diseño Zentra (y alias .ts-*) */
+  .zentra-surface,
+  .ts-surface    { background: var(--zentra-surface); border: 1px solid var(--zentra-border); }
+  .zentra-surface-2,
+  .ts-surface-2  { background: var(--zentra-surface-2); }
+  .zentra-text,
+  .ts-text       { color: var(--zentra-text-primary); }
+  .zentra-text-muted,
+  .ts-text-muted { color: var(--zentra-text-secondary); }
+  .zentra-border,
+  .ts-border     { border-color: var(--zentra-border); }
+  .zentra-radius,
+  .ts-radius     { border-radius: var(--zentra-radius); }
+  .zentra-shadow,
+  .ts-shadow     { box-shadow: var(--zentra-shadow); }
+
+  /* Clases de formulario reutilizables */
   .field-label {
     display: block;
     font-size: 0.65rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--ts-text-secondary);
+    color: var(--zentra-text-secondary);
     margin-bottom: 0.25rem;
   }
   .field-input {
     width: 100%;
     font-size: 0.75rem;
     border-radius: 0.5rem;
-    border: 1px solid var(--ts-border);
-    background: var(--ts-surface-2);
-    color: var(--ts-text-primary);
+    border: 1px solid var(--zentra-border);
+    background: var(--zentra-surface-2);
+    color: var(--zentra-text-primary);
     padding: 0.5rem 0.75rem;
     outline: none;
-    transition: box-shadow 0.15s;
+    transition: box-shadow 0.15s, border-color 0.15s;
   }
   .field-input:focus {
-    box-shadow: 0 0 0 2px var(--ts-red);
+    border-color: var(--zentra-primary);
+    box-shadow: 0 0 0 2px var(--zentra-primary-subtle);
   }
 
   /* ── Animaciones Dinámicas para Landing Page ── */
@@ -132,12 +189,12 @@
 
   @keyframes pulseGlow {
     0%, 100% {
-      opacity: 0.6;
-      filter: drop-shadow(0 0 12px rgba(201, 36, 43, 0.4));
+      opacity: 0.65;
+      filter: drop-shadow(0 0 12px rgba(37, 99, 235, 0.35));
     }
     50% {
       opacity: 1;
-      filter: drop-shadow(0 0 24px rgba(201, 36, 43, 0.8));
+      filter: drop-shadow(0 0 24px rgba(59, 130, 246, 0.7));
     }
   }
 
@@ -242,5 +299,85 @@
 
   .animate-step-enter {
     animation: stepFadeSlide 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+/* ── Optimizaciones Móviles (iPhone Safari & Android) ── */
+html,
+body {
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a {
+  touch-action: manipulation;
+}
+
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* ── Startup Motion System (Linear / Vercel / Stripe style) ── */
+@keyframes zentraFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes zentraFadeUp {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes zentraFloatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes zentraAuraPulse {
+  0%, 100% { opacity: 0.45; transform: translate(-50%, 0) scale(1); }
+  50% { opacity: 0.75; transform: translate(-50%, 10px) scale(1.06); }
+}
+
+@keyframes zentraShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.animate-aura-pulse {
+  animation: zentraAuraPulse 7s ease-in-out infinite;
+}
+
+.animate-shimmer-btn {
+  background-size: 200% 100%;
+  animation: zentraShimmer 4s linear infinite;
+}
+
+.animate-fade-in {
+  animation: zentraFadeIn 0.35s ease-out both;
+}
+
+.animate-fade-up {
+  animation: zentraFadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-float-slow {
+  animation: zentraFloatSlow 5.5s ease-in-out infinite;
+}
+
+.delay-100 { animation-delay: 100ms; }
+.delay-200 { animation-delay: 200ms; }
+.delay-300 { animation-delay: 300ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-fade-up,
+  .animate-float-slow,
+  .animate-step-enter {
+    animation: none !important;
   }
 }

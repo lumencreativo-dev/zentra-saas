@@ -10,6 +10,8 @@ import { supabase } from "@/lib/supabase/client";
 import { formatUSD } from "@/lib/utils";
 import { useUsuario } from "@/hooks/useUsuario";
 import { tienePermiso } from "@/lib/permissions";
+import { isDemoMode, DEMO_PRODUCTOS } from "@/lib/demoData";
+import * as XLSX from "xlsx";
 
 // ─────────────────────────────────────────────────────────────
 // TIPOS Y CONSTANTES
@@ -94,32 +96,34 @@ const MARCAS_PREDETERMINADAS = [
   "ZKTeco", "Must", "Starlink", "Western Digital", "Seagate", "Grandstream", "Genérico", "Otra"
 ];
 
+const UNIDADES_MEDIDA = [
+  { value: "unidad", label: "Unidad (und)" },
+  { value: "kg", label: "Kilogramo (kg)" },
+  { value: "metro", label: "Metro (m)" },
+  { value: "litro", label: "Litro (L)" },
+  { value: "caja", label: "Caja" },
+  { value: "paquete", label: "Paquete" },
+];
+
 const CATEGORIAS_PREDETERMINADAS = [
-  "Fuentes de Poder / UPS",
-  "Reguladores de Voltaje / AVR",
-  "Inversores y Baterías",
-  "Cámaras WiFi / PTZ",
-  "Cámaras Analógicas y Domos",
-  "Cámaras IP y NVR",
-  "Conectividad y Fibra Óptica",
-  "Cajas de Empalme y ODF",
-  "Carretes de Fibra y Cables",
-  "Herrajes y Fijación",
-  "Herramientas y Limpiadores",
-  "Switches Empresariales",
-  "Redes, Routers y OLT/ONT",
-  "Discos Duros y SSD",
-  "Memorias RAM y MicroSD",
-  "Video Porteros y Pantallas",
-  "Cerraduras y Control de Acceso",
-  "Alarmas y Sensores",
-  "Domótica y Smart Home",
+  "Ferretería y Herramientas",
+  "Construcción y Cemento",
+  "Electricidad e Iluminación",
+  "Plomería y Tuberías",
+  "Pinturas y Acabados",
+  "Víveres y Abastos",
+  "Bebidas y Lácteos",
+  "Limpieza y Hogar",
+  "Repuestos y Automotriz",
+  "Electrónica y Redes",
   "Accesorios y Varios"
 ];
 
 type Producto = {
   id: string;
   codigo_sku: string;
+  codigo_barras?: string;
+  unidad_medida?: string;
   nombre: string;
   marca: string;
   categoria: string;
@@ -131,15 +135,21 @@ type Producto = {
   activo?: boolean;
   margen_individual?: number;
   margen_bloqueado?: boolean;
+  variante?: string;
+  lote?: string;
+  fecha_vencimiento?: string;
+  es_combo?: boolean;
+  combo_items?: Array<{ producto_id: string; nombre: string; cantidad: number }>;
 };
 
 // Limpia campos internos antes de enviar a Supabase
 function sanitizarPayload(data: Record<string, any>) {
   const clean: Record<string, any> = {};
   const validKeys = [
-    "codigo_sku", "nombre", "marca", "categoria",
+    "codigo_sku", "codigo_barras", "unidad_medida", "nombre", "marca", "categoria",
     "precio_costo", "precio_venta", "precio_bcv", "precio_tecnico", "stock", "activo",
-    "margen_bloqueado", "margen_individual"
+    "margen_bloqueado", "margen_individual",
+    "variante", "lote", "fecha_vencimiento", "es_combo", "combo_items"
   ];
   for (const k of validKeys) {
     if (data[k] !== undefined) {
@@ -226,8 +236,10 @@ export default function InventarioManager() {
   const [form, setForm] = useState({
     nombre: "",
     codigo_sku: "",
-    marca: "Hikvision",
-    categoria: "Cámaras Analógicas y Domos",
+    codigo_barras: "",
+    unidad_medida: "unidad",
+    marca: "Genérico",
+    categoria: "Ferretería y Herramientas",
     precio_venta: 0,
     precio_bcv: 0,
     precio_costo: 0,
@@ -235,10 +247,21 @@ export default function InventarioManager() {
     stock: 0,
     margen_bloqueado: false,
     margen_individual: 28,
+    variante: "",
+    lote: "",
+    fecha_vencimiento: "",
+    es_combo: false,
+    combo_items: [] as Array<{ producto_id: string; nombre: string; cantidad: number }>,
   });
+  const [comboPickId, setComboPickId] = useState("");
 
   const cargarProductos = async () => {
     setLoading(true);
+    if (isDemoMode()) {
+      setProductos(DEMO_PRODUCTOS);
+      setLoading(false);
+      return;
+    }
     const { data, error } = await supabase
       .from("productos")
       .select("*")
@@ -283,7 +306,8 @@ export default function InventarioManager() {
     return productos.filter(p => {
       const matchQuery = !query ||
         p.nombre?.toLowerCase().includes(query.toLowerCase()) ||
-        p.codigo_sku?.toLowerCase().includes(query.toLowerCase());
+        p.codigo_sku?.toLowerCase().includes(query.toLowerCase()) ||
+        p.codigo_barras?.toLowerCase().includes(query.toLowerCase());
       const matchCat = filtroCategoria === "Todas" || p.categoria === filtroCategoria;
       const matchMarca = filtroMarca === "Todas" || p.marca === filtroMarca;
       return matchQuery && matchCat && matchMarca;
@@ -686,8 +710,10 @@ export default function InventarioManager() {
       setForm({
         nombre: fila.nombre || "",
         codigo_sku: fila.codigo_sku || "",
-        marca: fila.marca || "Hikvision",
-        categoria: fila.categoria || "Cámaras Analógicas y Domos",
+        codigo_barras: fila.codigo_barras || "",
+        unidad_medida: fila.unidad_medida || "unidad",
+        marca: fila.marca || "Genérico",
+        categoria: fila.categoria || "Ferretería y Herramientas",
         precio_venta: fila.precio_venta || 0,
         precio_bcv: fila.precio_bcv !== undefined ? fila.precio_bcv : (fila.precio_venta > 0 ? Math.round(fila.precio_venta * 1.10 * 100) / 100 : 0),
         precio_costo: fila.precio_costo || 0,
@@ -695,14 +721,21 @@ export default function InventarioManager() {
         stock: fila.stock || 0,
         margen_bloqueado: fila.margen_bloqueado || false,
         margen_individual: fila.margen_individual !== undefined ? fila.margen_individual : 28,
+        variante: fila.variante || "",
+        lote: fila.lote || "",
+        fecha_vencimiento: fila.fecha_vencimiento || "",
+        es_combo: Boolean(fila.es_combo),
+        combo_items: Array.isArray(fila.combo_items) ? fila.combo_items : [],
       });
     } else {
       setEditingProd(null);
       setForm({
         nombre: "",
         codigo_sku: "",
-        marca: "Hikvision",
-        categoria: "Cámaras Analógicas y Domos",
+        codigo_barras: "",
+        unidad_medida: "unidad",
+        marca: "Genérico",
+        categoria: "Ferretería y Herramientas",
         precio_venta: 0,
         precio_bcv: 0,
         precio_costo: 0,
@@ -710,6 +743,11 @@ export default function InventarioManager() {
         stock: 0,
         margen_bloqueado: false,
         margen_individual: 28,
+        variante: "",
+        lote: "",
+        fecha_vencimiento: "",
+        es_combo: false,
+        combo_items: [],
       });
     }
     setModalOpen(true);
@@ -838,233 +876,11 @@ export default function InventarioManager() {
                 </span>
               </p>
               <p className="text-xs text-[var(--ts-text-muted)] mt-0.5">
-                Precios con descuento especial para tus proyectos e instalaciones. Garantía oficial TecnoSmart y soporte de ingeniería disponible.
+                Precios preferenciales al mayor y soporte disponible para tus proyectos.
               </p>
             </div>
           </div>
         </div>
-      )}
-
-      {/* ── MOTOR DE MÁRGENES Y FIJACIÓN DE PRECIOS CENTRALIZADO ── */}
-      {puedeVerCostos && (
-      <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl p-5 shadow-sm space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[var(--ts-border)]">
-          <div>
-            <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-[var(--ts-red)]" />
-              <h2 className="text-sm font-bold text-[var(--ts-text-primary)] tracking-wide">
-                Motor de Márgenes Dual & Estrategia Bimoneda
-              </h2>
-            </div>
-            <p className="text-xs text-[var(--ts-text-muted)] mt-0.5">
-              Control general para precios en Divisas y liquidación formal a Tasa BCV. Los productos con candado (🔒) están protegidos y no serán modificados por este panel.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Tasa BCV Oficial */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-950/40 border border-cyan-800/50 rounded-xl text-xs">
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-              <span className="text-gray-300">BCV Oficial:</span>
-              <span className="font-mono font-bold text-cyan-300">
-                {tasaBcv > 0 ? `Bs. ${tasaBcv.toFixed(2)}` : (cargandoTasa ? "Consultando..." : "Bs. —")}
-              </span>
-            </div>
-
-            {/* Contador de Candados */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl text-xs">
-              <span className="inline-flex items-center gap-1 text-amber-400 font-bold">
-                <Lock className="w-3 h-3" /> {statsBloqueo.bloqueados}
-              </span>
-              <span className="text-[var(--ts-text-muted)]">protegidos /</span>
-              <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
-                <Unlock className="w-3 h-3" /> {statsBloqueo.flotantes}
-              </span>
-              <span className="text-[var(--ts-text-muted)]">flotantes</span>
-            </div>
-
-            {/* Switch Utilidad vs Markup */}
-            <div className="flex items-center bg-[var(--ts-surface-2)] p-1 rounded-2xl border border-[var(--ts-border)]">
-              <button
-                type="button"
-                onClick={() => aplicarNuevoMargen("utilidad", margenConfig.porcentaje, margenConfig.descuentoTecnicoPct, margenConfig.porcentajeBcv)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
-                  margenConfig.tipo === "utilidad"
-                    ? "bg-[var(--ts-red)] text-white shadow-sm"
-                    : "text-[var(--ts-text-muted)] hover:text-white"
-                }`}
-              >
-                Margen Utilidad (Venta)
-              </button>
-              <button
-                type="button"
-                onClick={() => aplicarNuevoMargen("markup", margenConfig.porcentaje, margenConfig.descuentoTecnicoPct, margenConfig.porcentajeBcv)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
-                  margenConfig.tipo === "markup"
-                    ? "bg-[var(--ts-red)] text-white shadow-sm"
-                    : "text-[var(--ts-text-muted)] hover:text-white"
-                }`}
-              >
-                Markup (Costo)
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Controles de Porcentaje Doble (Divisas vs BCV) y Descuento Técnico */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-          {/* 1. Margen Divisas */}
-          <div className="lg:col-span-5 p-3.5 bg-[var(--ts-surface-2)]/60 border border-emerald-500/20 rounded-2xl space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <label className="font-bold text-white flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                💵 Margen Divisas (Efectivo / Zelle):
-              </label>
-              <span className="font-mono text-sm font-black text-emerald-400">
-                {margenConfig.porcentaje}%
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <input
-                type="range"
-                min={5}
-                max={70}
-                step={1}
-                value={margenConfig.porcentaje}
-                onChange={(e) => aplicarNuevoMargen(margenConfig.tipo, parseFloat(e.target.value) || 28, margenConfig.descuentoTecnicoPct, margenConfig.porcentajeBcv)}
-                className="w-full accent-emerald-500 cursor-pointer"
-              />
-              <input
-                type="number"
-                min={0}
-                max={99}
-                step={0.5}
-                value={margenConfig.porcentaje}
-                onChange={(e) => aplicarNuevoMargen(margenConfig.tipo, parseFloat(e.target.value) || 0, margenConfig.descuentoTecnicoPct, margenConfig.porcentajeBcv)}
-                className="w-16 px-2 py-1 bg-[#18181b] border border-emerald-500/30 rounded-xl text-xs font-bold text-center text-emerald-300"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-              <span className="text-[9px] font-bold text-[var(--ts-text-muted)] uppercase tracking-wider">Presets:</span>
-              {[20, 25, 28, 30, 35].map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  onClick={() => aplicarNuevoMargen(margenConfig.tipo, pct, margenConfig.descuentoTecnicoPct, margenConfig.porcentajeBcv)}
-                  className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-all ${
-                    margenConfig.porcentaje === pct
-                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500"
-                      : "bg-[#18181b] text-[var(--ts-text-muted)] border-[var(--ts-border)] hover:text-white"
-                  }`}
-                >
-                  {pct}% {pct === 28 ? "★" : ""}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 2. Margen BCV / Bolívares */}
-          <div className="lg:col-span-5 p-3.5 bg-[var(--ts-surface-2)]/60 border border-cyan-500/20 rounded-2xl space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <label className="font-bold text-white flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                🏛️ Margen BCV (Liquidación formal en Bs):
-              </label>
-              <span className="font-mono text-sm font-black text-cyan-300">
-                {margenConfig.porcentajeBcv}%
-              </span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <input
-                type="range"
-                min={10}
-                max={80}
-                step={1}
-                value={margenConfig.porcentajeBcv}
-                onChange={(e) => aplicarNuevoMargen(margenConfig.tipo, margenConfig.porcentaje, margenConfig.descuentoTecnicoPct, parseFloat(e.target.value) || 38)}
-                className="w-full accent-cyan-500 cursor-pointer"
-              />
-              <input
-                type="number"
-                min={0}
-                max={99}
-                step={0.5}
-                value={margenConfig.porcentajeBcv}
-                onChange={(e) => aplicarNuevoMargen(margenConfig.tipo, margenConfig.porcentaje, margenConfig.descuentoTecnicoPct, parseFloat(e.target.value) || 0)}
-                className="w-16 px-2 py-1 bg-[#18181b] border border-cyan-500/30 rounded-xl text-xs font-bold text-center text-cyan-300"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-              <span className="text-[9px] font-bold text-[var(--ts-text-muted)] uppercase tracking-wider">Presets:</span>
-              {[30, 35, 38, 40, 45].map((pct) => (
-                <button
-                  key={pct}
-                  type="button"
-                  onClick={() => aplicarNuevoMargen(margenConfig.tipo, margenConfig.porcentaje, margenConfig.descuentoTecnicoPct, pct)}
-                  className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-all ${
-                    margenConfig.porcentajeBcv === pct
-                      ? "bg-cyan-500/20 text-cyan-300 border-cyan-500"
-                      : "bg-[#18181b] text-[var(--ts-text-muted)] border-[var(--ts-border)] hover:text-white"
-                  }`}
-                >
-                  {pct}% {pct === 38 ? "★" : ""}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 3. Descuento Técnico */}
-          <div className="lg:col-span-2 p-3.5 bg-[var(--ts-surface-2)]/60 border border-[var(--ts-border)] rounded-2xl space-y-2">
-            <label className="block text-[10px] font-bold text-[var(--ts-text-muted)] uppercase tracking-wider">
-              Desc. Técnico
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={0}
-                max={50}
-                step={1}
-                value={margenConfig.descuentoTecnicoPct}
-                onChange={(e) => aplicarNuevoMargen(margenConfig.tipo, margenConfig.porcentaje, parseFloat(e.target.value) || 0, margenConfig.porcentajeBcv)}
-                className="w-16 px-2 py-1 bg-[#18181b] border border-[var(--ts-border)] rounded-xl text-xs font-bold text-center text-white"
-              />
-              <span className="text-xs text-[var(--ts-text-muted)]">% s/ divisa</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Explicación de la Fórmula y Botón de Aplicar */}
-        <div className="p-3.5 bg-blue-500/10 border border-blue-500/20 rounded-2xl text-xs text-blue-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <HelpCircle className="w-4 h-4 text-blue-400 shrink-0" />
-            <span>
-              <strong>Esquema Comercial:</strong> Para un costo de $100.00 &rarr; 
-              <span className="text-emerald-400 font-bold ml-1">P. Divisas: ${(100 / (1 - margenConfig.porcentaje / 100)).toFixed(2)}</span> | 
-              <span className="text-cyan-300 font-bold ml-1">P. BCV: ${(100 / (1 - margenConfig.porcentajeBcv / 100)).toFixed(2)}</span>
-              {tasaBcv > 0 && (
-                <span className="text-cyan-400 font-semibold ml-1">
-                  (≈ Bs. {((100 / (1 - margenConfig.porcentajeBcv / 100)) * tasaBcv).toFixed(2)})
-                </span>
-              )}.
-            </span>
-          </div>
-
-          {puedeGestionarStock && (
-            <button
-              type="button"
-              onClick={() => setModalAplicarMargen(true)}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl text-xs shrink-0 flex items-center gap-1.5 transition-colors shadow-sm"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              ⚡ Aplicar a Productos Desbloqueados ({statsBloqueo.flotantes})
-            </button>
-          )}
-        </div>
-      </div>
       )}
 
       {/* ── Barra de Herramientas y Filtros ── */}
@@ -1081,6 +897,29 @@ export default function InventarioManager() {
               className="w-full pl-10 pr-4 py-2.5 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] rounded-xl text-sm focus:outline-none focus:border-[var(--ts-red)] text-white placeholder-[var(--ts-text-muted)]"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const rows = productosFiltrados.map((p) => ({
+                SKU: p.codigo_sku,
+                Codigo_Barras: p.codigo_barras || "",
+                Nombre: p.nombre,
+                Categoria: p.categoria,
+                Unidad: p.unidad_medida || "unidad",
+                Costo_USD: puedeVerCostos ? p.precio_costo : undefined,
+                Precio_Venta_USD: p.precio_venta,
+                Stock: p.stock,
+              }));
+              const ws = XLSX.utils.json_to_sheet(rows);
+              const wb = XLSX.utils.book_new();
+              XLSX.utils.book_append_sheet(wb, ws, "Inventario");
+              XLSX.writeFile(wb, `Inventario_Zentra_${new Date().toISOString().slice(0, 10)}.xlsx`);
+            }}
+            className="flex items-center justify-center gap-2 bg-[var(--ts-surface-2)] hover:bg-[var(--ts-border)] border border-[var(--ts-border)] text-[var(--ts-text-primary)] px-4 py-2.5 rounded-xl text-sm font-bold transition-all"
+          >
+            Exportar Excel
+          </button>
 
           {puedeGestionarStock && (
             <button
@@ -1252,6 +1091,38 @@ export default function InventarioManager() {
                           <p className="text-xs font-bold text-white px-1.5 py-1" title={nombreVal}>
                             {nombreVal}
                           </p>
+                        )}
+                        {(p.variante || p.es_combo || p.lote || p.fecha_vencimiento) && (
+                          <div className="flex flex-wrap gap-1 px-1.5 mt-0.5">
+                            {p.variante && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-semibold">
+                                {p.variante}
+                              </span>
+                            )}
+                            {p.es_combo && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20 font-bold">
+                                Combo ({p.combo_items?.length || 0})
+                              </span>
+                            )}
+                            {p.lote && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-300 font-mono">
+                                Lote: {p.lote}
+                              </span>
+                            )}
+                            {p.fecha_vencimiento && (() => {
+                              const dias = Math.ceil((new Date(p.fecha_vencimiento).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+                              const cls = dias <= 0
+                                ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                                : dias <= 30
+                                ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                                : "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
+                              return (
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${cls}`}>
+                                  {dias <= 0 ? "Vencido" : `Vence ${p.fecha_vencimiento}`}
+                                </span>
+                              );
+                            })()}
+                          </div>
                         )}
                       </td>
 
@@ -1683,9 +1554,15 @@ export default function InventarioManager() {
 
       {/* ── MODAL AGREGAR / EDITAR COMPLETO (EDICIÓN DE MARCA Y CATEGORÍA AQUÍ) ── */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex justify-between items-center p-5 border-b border-[var(--ts-border)]">
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 backdrop-blur-sm"
+          onClick={closeModal}
+        >
+          <div
+            className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center p-5 border-b border-[var(--ts-border)] shrink-0">
               <h2 className="text-base font-bold text-white flex items-center gap-2">
                 <Package className="w-4 h-4 text-[var(--ts-red)]" />
                 {editingProd ? "Editar Producto" : "Nuevo Producto"}
@@ -1695,7 +1572,7 @@ export default function InventarioManager() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveModal} className="p-5 space-y-4">
+            <form onSubmit={handleSaveModal} className="p-5 space-y-4 overflow-y-auto flex-1">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[10px] font-semibold text-[var(--ts-text-muted)] uppercase tracking-wide mb-1">
@@ -1723,6 +1600,37 @@ export default function InventarioManager() {
                     {listaMarcasOpciones.map(m => (
                       <option key={m} value={m} className="bg-[#1c1c20] text-white">
                         {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-semibold text-[var(--ts-text-muted)] uppercase tracking-wide mb-1">
+                    Código de Barras (EAN / UPC)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.codigo_barras}
+                    onChange={(e) => setForm({ ...form, codigo_barras: e.target.value })}
+                    className="w-full px-3 py-2 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-white rounded-xl text-xs font-mono focus:outline-none focus:border-[var(--ts-red)]"
+                    placeholder="7590001234567"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-[var(--ts-text-muted)] uppercase tracking-wide mb-1">
+                    Unidad de Medida
+                  </label>
+                  <select
+                    value={form.unidad_medida}
+                    onChange={(e) => setForm({ ...form, unidad_medida: e.target.value })}
+                    className="w-full px-3 py-2 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-white rounded-xl text-xs focus:outline-none focus:border-[var(--ts-red)]"
+                  >
+                    {UNIDADES_MEDIDA.map((u) => (
+                      <option key={u.value} value={u.value} className="bg-[#1c1c20] text-white">
+                        {u.label}
                       </option>
                     ))}
                   </select>
@@ -1903,6 +1811,128 @@ export default function InventarioManager() {
                       onChange={(e) => setForm({ ...form, margen_individual: parseFloat(e.target.value) || 0 })}
                       className="w-full px-3 py-2 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-emerald-400 rounded-xl text-xs font-mono font-bold text-center focus:outline-none focus:border-emerald-500"
                     />
+                  </div>
+                )}
+              </div>
+
+              {/* Variante, Lote y Fecha de Vencimiento */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-semibold text-[var(--ts-text-muted)] uppercase tracking-wide mb-1">
+                    Variante / Medida
+                  </label>
+                  <input
+                    type="text"
+                    value={form.variante}
+                    onChange={(e) => setForm({ ...form, variante: e.target.value })}
+                    placeholder="Ej: Rojo / 1/2 pulg."
+                    className="w-full px-3 py-2 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-white rounded-xl text-xs focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-[var(--ts-text-muted)] uppercase tracking-wide mb-1">
+                    Lote
+                  </label>
+                  <input
+                    type="text"
+                    value={form.lote}
+                    onChange={(e) => setForm({ ...form, lote: e.target.value.toUpperCase() })}
+                    placeholder="Ej: L-2026-01"
+                    className="w-full px-3 py-2 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-white rounded-xl text-xs font-mono focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-[var(--ts-text-muted)] uppercase tracking-wide mb-1">
+                    Fecha Vencimiento
+                  </label>
+                  <input
+                    type="date"
+                    value={form.fecha_vencimiento}
+                    onChange={(e) => setForm({ ...form, fecha_vencimiento: e.target.value })}
+                    className="w-full px-3 py-2 bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-white rounded-xl text-xs focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              {/* Combo / Kit (Receta) */}
+              <div className="p-3 bg-[var(--ts-surface-2)] rounded-xl border border-[var(--ts-border)] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-white">Es Combo / Kit (Receta)</p>
+                    <p className="text-[10px] text-[var(--ts-text-muted)]">
+                      Al vender este combo en POS se descuentan automáticamente sus componentes.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={form.es_combo}
+                    onChange={(e) => setForm({ ...form, es_combo: e.target.checked })}
+                    className="w-4 h-4 accent-purple-500 rounded cursor-pointer"
+                  />
+                </div>
+                {form.es_combo && (
+                  <div className="space-y-2 pt-2 border-t border-[var(--ts-border)]">
+                    <div className="flex gap-2">
+                      <select
+                        value={comboPickId}
+                        onChange={(e) => setComboPickId(e.target.value)}
+                        className="flex-1 h-8 px-2 rounded-lg bg-[var(--ts-surface)] border border-[var(--ts-border)] text-xs text-white"
+                      >
+                        <option value="">Agregar componente...</option>
+                        {productos
+                          .filter((pr) => pr.id !== editingProd?.id)
+                          .map((pr) => (
+                            <option key={pr.id} value={pr.id}>{pr.nombre}</option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prod = productos.find((pr) => pr.id === comboPickId);
+                          if (!prod) return;
+                          if (form.combo_items.some((ci) => ci.producto_id === prod.id)) return;
+                          setForm({
+                            ...form,
+                            combo_items: [...form.combo_items, { producto_id: prod.id, nombre: prod.nombre, cantidad: 1 }],
+                          });
+                          setComboPickId("");
+                        }}
+                        className="px-3 h-8 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold"
+                      >
+                        + Añadir
+                      </button>
+                    </div>
+                    {form.combo_items.map((ci) => (
+                      <div key={ci.producto_id} className="flex items-center justify-between gap-2 text-xs bg-[var(--ts-surface)] px-2.5 py-1.5 rounded-lg">
+                        <span className="truncate flex-1 text-white">{ci.nombre}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={ci.cantidad}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              combo_items: form.combo_items.map((x) =>
+                                x.producto_id === ci.producto_id ? { ...x, cantidad: Math.max(1, Number(e.target.value) || 1) } : x
+                              ),
+                            })
+                          }
+                          className="w-14 h-7 px-1.5 rounded bg-[var(--ts-surface-2)] border border-[var(--ts-border)] text-center text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm({
+                              ...form,
+                              combo_items: form.combo_items.filter((x) => x.producto_id !== ci.producto_id),
+                            })
+                          }
+                          className="text-rose-400 font-bold px-1"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

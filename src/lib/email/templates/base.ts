@@ -78,7 +78,7 @@ export function renderBaseLayout({ title, preheader, bodyContent }: BaseLayoutOp
             <td height="5" style="height:5px; line-height:5px; font-size:0; background-color:${BRAND.colors.red};">&nbsp;</td>
           </tr>
 
-          <!-- HEADER / LOGO TECNOSMART -->
+          <!-- HEADER / LOGO ZENTRA -->
           <tr>
             <td align="center" class="px-mobile" style="padding: 32px 40px 20px 40px; background-color:#ffffff;">
               <a href="${BRAND.baseUrl}" target="_blank" style="text-decoration:none; display:inline-block;">

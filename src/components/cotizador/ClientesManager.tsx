@@ -4,11 +4,13 @@ import { useState, useEffect, useMemo } from "react";
 import {
   Search, ArrowUpDown, X, Save, Phone, Mail,
   MapPin, FileText, TrendingUp, Calendar, Edit2,
-  ChevronDown, Star, Users, RefreshCw, Edit, ExternalLink, GitBranch, Lock
+  ChevronDown, Star, Users, Trash2, AlertTriangle, Edit, ExternalLink, GitBranch, Lock
 } from "lucide-react";
 import { supabase } from "@/lib/supabase/client";
 import { formatUSD, formatFecha } from "@/lib/utils";
 import { useUsuario } from "@/hooks/useUsuario";
+import { isDemoMode, DEMO_CLIENTES, DEMO_COTIZACIONES } from "@/lib/demoData";
+import { telefonoParaWhatsApp } from "@/lib/formatters";
 
 type Cliente = any;
 type Cotizacion = any;
@@ -34,15 +36,12 @@ export default function ClientesManager() {
   const { usuario } = useUsuario();
   const permisosUsuario: string[] = usuario?.roles?.permisos || (usuario?.rol_id === "admin" ? ["*"] : []);
   const esSuperAdmin = usuario?.rol_id === "admin" || permisosUsuario.includes("*");
-  const esGerente = usuario?.rol_id === "gerente";
 
-  // REGLA DE NEGOCIO: Solo Gerentes o Super Admins pueden editar datos del cliente.
-  // El Asesor Comercial (vendedor) y demás colaboradores tienen acceso de solo lectura.
-  const puedeEditarCliente = esSuperAdmin || esGerente;
+  // REGLA DE NEGOCIO: Solo Administradores pueden editar o eliminar datos del cliente.
+  const puedeEditarCliente = esSuperAdmin;
 
   const [clientes, setClientes]         = useState<Cliente[]>([]);
   const [cotByCliente, setCotByCliente] = useState<Record<string, Cotizacion[]>>({});
-  const [susByCliente, setSusByCliente] = useState<Record<string, any[]>>({});
   const [loading, setLoading]           = useState(true);
   const [query, setQuery]               = useState("");
   const [sortBy, setSortBy]             = useState<SortKey>("total");
@@ -50,20 +49,30 @@ export default function ClientesManager() {
   const [editMode, setEditMode]         = useState(false);
   const [form, setForm]                 = useState<any>({});
   const [saving, setSaving]             = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting]         = useState(false);
   const [filtroRango, setFiltroRango]   = useState<string>("Todos");
   const [filtroPromo, setFiltroPromo]   = useState<string>("Todos");
 
   const cargarDatos = async () => {
     setLoading(true);
+    if (isDemoMode()) {
+      setClientes(DEMO_CLIENTES as any);
+      const grouped: Record<string, Cotizacion[]> = {};
+      DEMO_COTIZACIONES.forEach((c) => {
+        if (!grouped[c.cliente_id]) grouped[c.cliente_id] = [];
+        grouped[c.cliente_id].push({ ...c, total: c.total_usd } as any);
+      });
+      setCotByCliente(grouped);
+      setLoading(false);
+      return;
+    }
     const { data: cliData } = await supabase.from("clientes").select("*").order("created_at", { ascending: false });
     const { data: cotData } = await supabase
       .from("cotizaciones")
       .select("id, cliente_id, numero_cotizacion, total, estado, created_at")
       .or("eliminada.is.null,eliminada.eq.false")
       .order("created_at", { ascending: false });
-    const { data: susData } = await supabase
-      .from("suscripciones")
-      .select("*, servicios_recurrentes(nombre)");
 
     if (cliData) setClientes(cliData);
     if (cotData) {
@@ -73,14 +82,6 @@ export default function ClientesManager() {
         grouped[c.cliente_id].push(c);
       });
       setCotByCliente(grouped);
-    }
-    if (susData) {
-      const groupedSus: Record<string, any[]> = {};
-      susData.forEach(s => {
-        if (!groupedSus[s.cliente_id]) groupedSus[s.cliente_id] = [];
-        groupedSus[s.cliente_id].push(s);
-      });
-      setSusByCliente(groupedSus);
     }
     setLoading(false);
   };
@@ -144,11 +145,17 @@ export default function ClientesManager() {
 
   const handleSave = async () => {
     if (!puedeEditarCliente) {
-      alert("Acceso denegado: Solo los gerentes o super administradores tienen permisos para editar clientes.");
+      alert("Acceso denegado: Solo los administradores tienen permisos para editar clientes.");
       setEditMode(false);
       return;
     }
     setSaving(true);
+    if (isDemoMode()) {
+      setClientes(prev => prev.map(c => c.id === selectedId ? { ...c, ...form } : c));
+      setEditMode(false);
+      setSaving(false);
+      return;
+    }
     const { error } = await supabase.from("clientes").update({
       empresa:    form.empresa,
       contacto:   form.contacto,
@@ -165,6 +172,27 @@ export default function ClientesManager() {
       setEditMode(false);
     }
     setSaving(false);
+  };
+
+  const handleDeleteCliente = async () => {
+    if (!puedeEditarCliente || !selectedId) return;
+    setDeleting(true);
+    if (isDemoMode()) {
+      setClientes(prev => prev.filter(c => c.id !== selectedId));
+      setConfirmDelete(false);
+      setSelectedId(null);
+      setDeleting(false);
+      return;
+    }
+    const { error } = await supabase.from("clientes").delete().eq("id", selectedId);
+    if (!error) {
+      setClientes(prev => prev.filter(c => c.id !== selectedId));
+      setConfirmDelete(false);
+      setSelectedId(null);
+    } else {
+      alert("No se pudo eliminar el cliente. Verifique si tiene facturas o cotizaciones asociadas.");
+    }
+    setDeleting(false);
   };
 
   const SORT_OPTIONS: { key: SortKey; label: string }[] = [
@@ -309,9 +337,9 @@ export default function ClientesManager() {
                       </td>
                       <td className="px-5 py-3 hidden md:table-cell">
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                          cli.tipo === "tecnico" ? "bg-[var(--ts-red-subtle)] text-[var(--ts-red)]" : "bg-[var(--ts-bg)] text-[var(--ts-text-muted)]"
+                          cli.tipo === "mayorista" ? "bg-indigo-500/10 text-indigo-400" : cli.tipo === "empresa" ? "bg-emerald-500/10 text-emerald-400" : "bg-[var(--ts-bg)] text-[var(--ts-text-muted)]"
                         }`}>
-                          {cli.tipo === "tecnico" ? "Técnico" : "Normal"}
+                          {cli.tipo === "mayorista" ? "Mayorista" : cli.tipo === "empresa" ? "Empresa / Jurídico" : "Normal"}
                         </span>
                       </td>
                       <td className="px-5 py-3 text-xs text-[var(--ts-text-muted)] hidden lg:table-cell">
@@ -326,9 +354,13 @@ export default function ClientesManager() {
                         <span className="text-sm font-bold text-[var(--ts-text-muted)]">{cli.cotizacionesTotal}</span>
                       </td>
                       <td className="px-5 py-3 text-center">
-                        <button className="text-[#d9d9d9] hover:text-[var(--ts-red)] transition-colors">
-                          <Edit2 className="w-4 h-4 mx-auto" />
-                        </button>
+                        {puedeEditarCliente ? (
+                          <button className="text-[var(--ts-text-muted)] hover:text-[var(--ts-red)] transition-colors" title="Ver / Editar cliente">
+                            <Edit2 className="w-4 h-4 mx-auto" />
+                          </button>
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 mx-auto text-[var(--ts-text-muted)] opacity-50" />
+                        )}
                       </td>
                     </tr>
                   );
@@ -362,11 +394,13 @@ export default function ClientesManager() {
                         {rango.emoji} {rango.label}
                       </span>
                       <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
-                        clienteSeleccionado.tipo === "tecnico"
-                          ? "bg-[var(--ts-red-subtle)] text-[var(--ts-red)]"
+                        clienteSeleccionado.tipo === "mayorista"
+                          ? "bg-indigo-500/10 text-indigo-400"
+                          : clienteSeleccionado.tipo === "empresa"
+                          ? "bg-emerald-500/10 text-emerald-400"
                           : "bg-[var(--ts-bg)] text-[var(--ts-text-muted)]"
                       }`}>
-                        {clienteSeleccionado.tipo === "tecnico" ? "Técnico" : "Cliente Normal"}
+                        {clienteSeleccionado.tipo === "mayorista" ? "Mayorista" : clienteSeleccionado.tipo === "empresa" ? "Empresa / Jurídico" : "Cliente Normal"}
                       </span>
                     </div>
                     <button onClick={() => { setSelectedId(null); setEditMode(false); }}>
@@ -410,16 +444,24 @@ export default function ClientesManager() {
                   <h3 className="text-xs font-bold text-[var(--ts-text-muted)] uppercase tracking-wide">Datos del Cliente</h3>
                   {!editMode ? (
                     puedeEditarCliente ? (
-                      <button
-                        onClick={() => setEditMode(true)}
-                        className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ts-red)] hover:underline"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" /> Editar
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          onClick={() => setEditMode(true)}
+                          className="flex items-center gap-1.5 text-xs font-semibold text-blue-400 hover:underline"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" /> Editar
+                        </button>
+                        <button
+                          onClick={() => setConfirmDelete(true)}
+                          className="flex items-center gap-1 text-xs font-semibold text-rose-400 hover:underline"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                        </button>
+                      </div>
                     ) : (
                       <div className="flex items-center gap-1 text-[10px] font-bold text-[var(--ts-text-muted)] bg-[var(--ts-surface-2)] px-2.5 py-1 rounded-lg border border-[var(--ts-border)]">
                         <Lock className="w-3 h-3 text-amber-500" />
-                        <span>Edición solo por Gerencia / Admin</span>
+                        <span>Edición solo por Admin</span>
                       </div>
                     )
                   ) : (
@@ -478,11 +520,12 @@ export default function ClientesManager() {
                         className="w-full px-3 py-2 border border-[var(--ts-border)] rounded-lg text-sm focus:outline-none focus:border-[var(--ts-red)] bg-[var(--ts-surface)]"
                       >
                         <option value="cliente_normal">Cliente Normal</option>
-                        <option value="tecnico">Técnico (precio especial)</option>
+                        <option value="mayorista">Mayorista</option>
+                        <option value="empresa">Empresa / Jurídico</option>
                       </select>
                     ) : (
                       <p className="text-sm text-[var(--ts-text-primary)]">
-                        {clienteSeleccionado.tipo === "tecnico" ? "🔧 Técnico" : "👤 Cliente Normal"}
+                        {clienteSeleccionado.tipo === "mayorista" ? "📦 Mayorista" : clienteSeleccionado.tipo === "empresa" ? "🏢 Empresa / Jurídico" : "👤 Cliente Normal"}
                       </p>
                     )}
                   </div>
@@ -583,31 +626,6 @@ export default function ClientesManager() {
                 </div>
               </div>
 
-              {/* ── Suscripciones Activas ── */}
-              <div>
-                <h3 className="text-xs font-bold text-[var(--ts-text-muted)] uppercase tracking-wide mb-3 flex items-center gap-1.5">
-                  <RefreshCw className="w-3.5 h-3.5" /> Suscripciones ({susByCliente[selectedId]?.length || 0})
-                </h3>
-                {(!susByCliente[selectedId] || susByCliente[selectedId].length === 0) ? (
-                  <p className="text-xs text-[var(--ts-text-muted)] italic">Sin suscripciones registradas.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {susByCliente[selectedId].map(sus => (
-                      <div key={sus.id} className="flex justify-between items-center p-3 rounded-lg border border-[var(--ts-border)] bg-[var(--ts-surface-2)]/50 hover:border-[var(--ts-red)] transition-colors">
-                        <div>
-                          <p className="text-sm font-bold text-[var(--ts-text-primary)]">{sus.servicios_recurrentes?.nombre}</p>
-                          <p className="text-[10px] text-[var(--ts-text-muted)] font-medium">Próximo pago: {new Date(sus.proximo_pago).toLocaleDateString()}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-sm font-black text-[var(--ts-text-primary)]">${sus.monto.toFixed(2)}</p>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${sus.estado === 'Activo' ? 'bg-emerald-500/10 text-emerald-500' : sus.estado === 'Suspendido' ? 'bg-amber-500/10 text-amber-500' : 'bg-[var(--ts-red)]/10 text-[var(--ts-red)]'}`}>{sus.estado}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
               {/* ── Historial de Cotizaciones ── */}
               <div>
                 <h3 className="text-xs font-bold text-[var(--ts-text-muted)] uppercase tracking-wide mb-3 flex items-center gap-1.5">
@@ -669,7 +687,7 @@ export default function ClientesManager() {
               <div className="p-5 border-t border-[var(--ts-border)] flex gap-3">
                 {clienteSeleccionado.telefono && (
                   <a
-                    href={`https://wa.me/${clienteSeleccionado.telefono.replace(/\D/g, "")}`}
+                    href={`https://wa.me/${telefonoParaWhatsApp(clienteSeleccionado.telefono)}`}
                     target="_blank" rel="noreferrer"
                     className="flex-1 flex items-center justify-center gap-2 bg-[#25D366] hover:bg-green-600 text-[var(--ts-text-primary)] text-sm font-bold py-2.5 rounded-xl transition-colors"
                   >
@@ -686,6 +704,47 @@ export default function ClientesManager() {
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL CONFIRMACIÓN ELIMINAR CLIENTE ── */}
+      {confirmDelete && clienteSeleccionado && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !deleting && setConfirmDelete(false)}
+        >
+          <div
+            className="bg-[var(--ts-surface)] border border-[var(--ts-border)] rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-500 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-sm font-extrabold text-[var(--ts-text-primary)]">¿Eliminar cliente permanentemente?</h4>
+                <p className="text-xs text-[var(--ts-text-muted)] mt-1">
+                  Se eliminará a <strong className="text-[var(--ts-text-primary)]">{clienteSeleccionado.empresa || clienteSeleccionado.contacto}</strong> del directorio. Esta acción no se puede deshacer.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => setConfirmDelete(false)}
+                disabled={deleting}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold text-[var(--ts-text-muted)] hover:bg-[var(--ts-surface-2)]"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleDeleteCliente}
+                disabled={deleting}
+                className="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50"
+              >
+                {deleting ? "Eliminando..." : "Sí, Eliminar"}
+              </button>
+            </div>
           </div>
         </div>
       )}

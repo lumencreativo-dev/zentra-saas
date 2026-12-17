@@ -1157,7 +1157,7 @@ export default function ImportarPage() {
               onClick={cargarInventarioDB}
               disabled={cargandoDb}
               className="flex items-center gap-2 text-xs font-bold text-[var(--ts-text-muted)] hover:text-white bg-[var(--ts-surface-2)] border border-[var(--ts-border)] px-3.5 py-2 rounded-xl transition-all"
-              title="Sincronizar base de datos de productos de TecnoSmart"
+              title="Sincronizar base de datos de productos de Zentra ERP"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${cargandoDb ? "animate-spin text-[var(--ts-red)]" : ""}`} />
               <span>{cargandoDb ? "Sincronizando BD..." : `${dbProductos.length} productos en BD`}</span>
@@ -1172,7 +1172,7 @@ export default function ImportarPage() {
               <FileSpreadsheet className="w-5 h-5" />
             </span>
             <div>
-              <p className="text-xs sm:text-sm font-bold text-white">Plantilla Estandarizada TecnoSmart (Excel & CSV)</p>
+              <p className="text-xs sm:text-sm font-bold text-white">Plantilla Estandarizada Zentra ERP (Excel & CSV)</p>
               <p className="text-[11px] text-[var(--ts-text-muted)]">
                 Descarga el formato oficial con columnas predefinidas y catálogo de marcas para garantizar cero errores en la ingesta.
               </p>
